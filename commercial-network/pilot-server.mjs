@@ -5,6 +5,7 @@ import {pathToFileURL} from 'node:url';
 import {openPilotStore} from './pilot-store.mjs';
 import {pilotActors,seedPilot} from './pilot-seed.mjs';
 import {evaluateOpportunity} from './intelligence.mjs';
+import {startWorkforceLoop} from './workforce.mjs';
 
 const digest=s=>createHash('sha256').update(s).digest();
 const staticFiles={
@@ -75,7 +76,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const tokens={admin:NRS_PILOT_ADMIN_TOKEN,operator:NRS_PILOT_OPERATOR_TOKEN,...(NRS_PILOT_OPERATOR_B_TOKEN?{operatorB:NRS_PILOT_OPERATOR_B_TOKEN}:{})};
   const server=createPilotServer({store,tokens});
   server.listen(port,'127.0.0.1',()=>console.log('NITERUN local fixture console: http://127.0.0.1:'+port));
-  const timer=setInterval(()=>{try{store.workforce.tick()}catch{console.error('Local workforce tick failed; retrying on next bounded tick');}},5000);
-  const stop=()=>{clearInterval(timer);server.close(()=>{store.close();process.exit(0);});};
+  const stopLoop=startWorkforceLoop(store.workforce,{onError:()=>console.error('Local workforce tick failed; retrying on next bounded tick')});
+  const stop=()=>{stopLoop();server.close(()=>{store.close();process.exit(0);});};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
 }
