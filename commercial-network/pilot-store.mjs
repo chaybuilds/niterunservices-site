@@ -30,7 +30,7 @@ export function openPilotStore(filename, {networkFactory=createNetwork, producer
       const n=networkFactory(prior);let seq=prior.length;
       return commands.map(command=>{
         const e=n.apply(actor,command);
-        if(e.sequence===seq+1){insert.run(e.sequence,JSON.stringify(e));seq++;}
+        if(e.sequence===seq+1){if(seq>=5000)throw Error('pilot event limit reached');insert.run(e.sequence,JSON.stringify(e));seq++;}
         else if(!Number.isSafeInteger(e.sequence)||e.sequence<1||e.sequence>seq)throw Error('event sequence mismatch');
         return e;
       });
