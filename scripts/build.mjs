@@ -272,5 +272,5 @@ await mkdir(join(DIST,'assets'),{recursive:true});
 await copyFile(resolve('assets/site.css'),join(DIST,'assets','site.css'));
 await copyFile(resolve('assets/site.js'),join(DIST,'assets','site.js'));
 await copyFile(resolve('assets/favicon.svg'),join(DIST,'assets','favicon.svg'));
-for(const f of ['platform.css','nrs-client.js','auth.js','app.js','admin.js'])await copyFile(resolve('assets/'+f),join(DIST,'assets',f));
+for(const f of ['platform.css','nrs-client.js','nrs-workforce.mjs','auth.js','app.js','admin.js'])await copyFile(resolve('assets/'+f),join(DIST,'assets',f));
 console.log(JSON.stringify({status:'BUILT',platformPages:platform.length,localPages:4+SERVICES.length*(1+CITIES.length),totalRoutes:SERVICES.length*CITIES.length,generatedDirectory:DIST,quoteEndpoint:API}));

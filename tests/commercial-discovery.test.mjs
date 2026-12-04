@@ -1,0 +1,5 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {discoverBundles} from '../commercial-network/discovery.mjs';
+const a={probabilityLow:.1,probabilityBase:.5,probabilityHigh:.8,acquisitionCents:1000,downsideCents:2000,discountBps:1000,coordinationCents:1000};
+const offer=(id,model='owned_production',status='fixture_approved')=>({id,name:id,model,status,priceCents:20000,costCents:5000});
+test('discovery synthesizes review-only owned offers with explicit economics and falsification',()=>{const r=discoverBundles({offers:[offer('a'),offer('b'),offer('partner','partner_referral'),offer('draft','owned_production','proposed')]},a);assert.equal(r.candidates.length,1);const c=r.candidates[0];assert.deepEqual(c.sourceOfferIds,['a','b']);assert.equal(c.priceCents,36000);assert.equal(c.costCents,11000);assert.equal(c.publication,'blocked_pending_review');assert.equal(c.experiment.execution,'review_only');assert.equal(r.realVerifiedRevenueCents,0);assert.throws(()=>discoverBundles({offers:[]},{...a,discountBps:9000}));assert.throws(()=>discoverBundles({offers:[]},{...a,probabilityBase:2}));});
