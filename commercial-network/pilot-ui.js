@@ -6,8 +6,9 @@ const usd=c=>Number.isFinite(c)?(c/100).toLocaleString('en-US',{style:'currency'
 const data=f=>Object.fromEntries(new FormData(f));
 function message(t){$('status').textContent=t;}
 async function api(path,payload){
+  const session=token;
   const r=await fetch('/api/'+path,{method:payload===undefined?'GET':'POST',headers:{Authorization:'Bearer '+token,...(payload===undefined?{}:{'Content-Type':'application/json'})},...(payload===undefined?{}:{body:JSON.stringify(payload)})});
-  const result=await r.json();if(!r.ok)throw Error(result.error||'Request failed');return result;
+  const result=await r.json();if(session!==token)throw Error('Session changed');if(!r.ok)throw Error(result.error||'Request failed');return result;
 }
 function node(tag,text){const el=document.createElement(tag);if(text!==undefined)el.textContent=String(text);return el;}
 function table(target,rows,columns){
@@ -38,8 +39,8 @@ function render(){
 async function refresh(){state=await api('state');render();}
 async function run(fn){if(busy)return;busy=true;try{await fn();message('Completed locally. No external commerce occurred.');}catch(e){message(e.message);}finally{busy=false;}}
 async function command(type,payload,key=unique()){await api('commands',{key,type,data:payload});await refresh();}
-$('connect').addEventListener('submit',e=>{e.preventDefault();run(async()=>{token=data(e.currentTarget).token;e.currentTarget.reset();try{await refresh();}catch(err){token='';state=null;$('workspace').hidden=true;$('refresh').hidden=true;$('seed').hidden=true;throw err;}});});
-$('disconnect').addEventListener('click',()=>{token='';state=null;$('workspace').hidden=true;$('seed').hidden=true;$('refresh').hidden=true;$('intelligence-result').textContent='No calculation yet.';for(const id of ['deliverables','partners','catalog','objectives','opportunities','orders','metrics'])$(id).replaceChildren();message('Disconnected.');});
+$('connect').addEventListener('submit',e=>{e.preventDefault();run(async()=>{$('workspace').hidden=true;$('refresh').hidden=true;$('seed').hidden=true;token=data(e.currentTarget).token;e.currentTarget.reset();try{await refresh();}catch(err){token='';state=null;$('workspace').hidden=true;$('refresh').hidden=true;$('seed').hidden=true;throw err;}});});
+$('disconnect').addEventListener('click',()=>{token='';state=null;$('workspace').hidden=true;$('seed').hidden=true;$('refresh').hidden=true;$('command-form').reset();$('objective-form').reset();$('opportunity-form').reset();template();$('intelligence-result').textContent='No calculation yet.';for(const id of ['deliverables','partners','catalog','objectives','opportunities','orders','metrics'])$(id).replaceChildren();message('Disconnected.');});
 $('seed').addEventListener('click',()=>run(async()=>{await api('seed',{});await refresh();}));
 $('refresh').addEventListener('click',()=>run(refresh));
 for(const b of document.querySelectorAll('[data-tab]'))b.addEventListener('click',()=>{for(const el of document.querySelectorAll('[data-tab]'))el.setAttribute('aria-selected',String(el===b));for(const el of document.querySelectorAll('[data-view]'))el.hidden=el.dataset.view!==b.dataset.tab;});
