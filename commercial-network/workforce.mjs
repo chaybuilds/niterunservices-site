@@ -152,3 +152,11 @@ export function createWorkforce({db,transaction,networkRead,producer,clock=Date.
  }
  return {schedule,control,tick,read};
 }
+
+// Polling is a process-level mechanism; durable due dates and receipts are the recovery source.
+export function startWorkforceLoop(workforce,{pollMs=5000,onError=()=>{}}={}){
+ assert(int(pollMs,100,60000),'invalid worker poll interval');
+ let stopped=false,lastErrorAt=0;
+ const timer=setInterval(()=>{if(stopped)return;try{workforce.tick()}catch{const now=Date.now();if(now-lastErrorAt>=60000){lastErrorAt=now;try{onError('workforce_tick_failed')}catch{}}}},pollMs);
+ return ()=>{stopped=true;clearInterval(timer);};
+}
