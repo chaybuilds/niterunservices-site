@@ -1,4 +1,5 @@
 import {rankOpportunities,cohortEstimate} from './intelligence.mjs';
+import {discoverBundles} from './discovery.mjs';
 const assert=(v,m)=>{if(!v)throw Error(m)};
 const ident=v=>typeof v==='string'&&/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/.test(v);
 const int=(v,min,max)=>Number.isSafeInteger(v)&&v>=min&&v<=max;
@@ -9,6 +10,7 @@ export const WORKFORCE_CAPABILITIES=Object.freeze({
  'distribution.coverage':{department:'Distribution',version:1},
  'intelligence.scan':{department:'Intelligence',version:1},
  'intelligence.learning':{department:'Intelligence',version:1},
+ 'intelligence.discovery':{department:'Intelligence',version:1},
  'operator.progress':{department:'Operator',version:1},
  'exchange.audit':{department:'Exchange',version:1}
 });
@@ -16,7 +18,8 @@ function validate(cap,input){
  assert(Object.hasOwn(WORKFORCE_CAPABILITIES,cap),'capability unavailable');
  assert(input&&typeof input==='object'&&!Array.isArray(input),'input object required');
  assert(JSON.stringify(input).length<=120000,'input too large');
- if(cap==='intelligence.scan'){
+ if(cap==='intelligence.discovery'){discoverBundles({offers:[]},input);}
+ else if(cap==='intelligence.scan'){
   assert(Object.keys(input).length===5&&Object.keys(input).every(k=>['probabilityLow','probabilityBase','probabilityHigh','acquisitionCents','downsideCents'].includes(k)),'unsupported scenario field');
   const {probabilityLow:l,probabilityBase:b,probabilityHigh:h,acquisitionCents:a,downsideCents:d}=input;
   assert([l,b,h].every(isProb)&&l<=b&&b<=h&&int(a,0,100000000000)&&int(d,0,100000000000),'invalid scenario assumptions');
@@ -40,6 +43,7 @@ export function runCapability(cap,input,state,objective,producer,previous=null){
   const prior=new Set((previous?.ranked||[]).map(r=>r.id));
   return {classification:tag,objectiveId:objective.id,ranked,newOfferIds:ranked.filter(r=>!prior.has(r.id)).map(r=>r.id),withdrawnOfferIds:[...prior].filter(id=>!ranked.some(r=>r.id===id)),proposal:'Validate buyer demand, rights and forecast assumptions; no buyer or deal has been discovered by this scan.'};
  }
+ if(cap==='intelligence.discovery')return discoverBundles(state,input);
  if(cap==='intelligence.learning'){
   const orders=state.orders.filter(o=>o.status==='reconciled'),matched=orders.map(o=>({order:o,opportunity:state.opportunities.find(x=>x.id===o.opportunityId)})).filter(x=>x.opportunity);
   const positive=orders.filter(o=>o.actualContributionCents>0).length;
