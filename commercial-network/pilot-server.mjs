@@ -50,11 +50,15 @@ export function createPilotServer({store,tokens}){
       const actor=authenticate(req);
       if(!actor)return json(401,{error:'valid local pilot token required'});
       if(req.method==='GET'&&path==='/api/state')return json(200,store.read(actor));
+      if(req.method==='GET'&&path==='/api/workforce')return json(200,store.workforce.read(actor));
       if(req.method!=='POST')return json(404,{error:'not found'});
       if(path==='/api/seed'){await body(req);return json(200,{events:seedPilot(store,actor).length,classification:'synthetic_fixture'});}
       if(path==='/api/commands')return json(200,store.dispatch(actor,await body(req)));
       if(path==='/api/production')return json(200,store.runProduction(actor,await body(req)));
       if(path==='/api/intelligence')return json(200,evaluateOpportunity(await body(req)));
+      if(path==='/api/workforce/schedule')return json(200,{id:store.workforce.schedule(actor,await body(req))});
+      if(path==='/api/workforce/control'){const d=await body(req);return json(200,{state:store.workforce.control(actor,d.id,d.action,d.operatorId??actor.operatorId)});}
+      if(path==='/api/workforce/tick'){if(actor.role!=='admin')return json(403,{error:'admin required'});await body(req);return json(200,{runs:store.workforce.tick()});}
       return json(404,{error:'not found'});
     }catch(e){
       // No request body or token is logged. Limit error details for this local pilot.
@@ -71,6 +75,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const tokens={admin:NRS_PILOT_ADMIN_TOKEN,operator:NRS_PILOT_OPERATOR_TOKEN,...(NRS_PILOT_OPERATOR_B_TOKEN?{operatorB:NRS_PILOT_OPERATOR_B_TOKEN}:{})};
   const server=createPilotServer({store,tokens});
   server.listen(port,'127.0.0.1',()=>console.log('NITERUN local fixture console: http://127.0.0.1:'+port));
-  const stop=()=>server.close(()=>{store.close();process.exit(0);});
+  const timer=setInterval(()=>{try{store.workforce.tick()}catch{console.error('Local workforce tick failed; retrying on next bounded tick');}},5000);
+  const stop=()=>{clearInterval(timer);server.close(()=>{store.close();process.exit(0);});};
   process.on('SIGINT',stop);process.on('SIGTERM',stop);
 }
