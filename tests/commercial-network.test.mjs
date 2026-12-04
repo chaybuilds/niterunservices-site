@@ -1,0 +1,32 @@
+import {test} from 'node:test';
+import {createNetwork} from '../commercial-network/kernel.mjs';
+function runNetworkChecks(createNetwork) {
+  const admin={id:"founder",role:"admin"}, alice={id:"alice",role:"operator",operatorId:"op-a"}, bob={id:"bob",role:"operator",operatorId:"op-b"};
+  const n=createNetwork();let seq=0;const results=[];
+  const act=(a,type,data,key)=>n.apply(a,{key:key||"k"+(++seq),type,data});
+  const check=(name,fn)=>{fn();results.push(name)};
+  const yes=(x)=>{if(!x)throw Error("assertion failed")};
+  const reject=(fn)=>{let failed=false;try{fn()}catch{failed=true}yes(failed)};
+  const ev=(id,kind,subjectId,operatorId=null,extra={})=>act(admin,"evidence.record",{id,kind,subjectId,operatorId,source:"Synthetic test fixture",classification:"synthetic_fixture",...extra});
+  check("register isolated operators",()=>{act(admin,"operator.register",{id:"op-a",name:"Fixture A",budgetCents:40000});act(admin,"operator.register",{id:"op-b",name:"Fixture B",budgetCents:40000});yes(n.read(alice).operator.id==="op-a")});
+  check("operator cannot approve partner",()=>reject(()=>act(alice,"partner.register",{id:"p",name:"Fixture P"})));
+  check("partner rights gate",()=>{act(admin,"partner.register",{id:"p",name:"Fixture P"});reject(()=>act(admin,"partner.approve",{id:"p",evidenceId:"missing"}));ev("rights","rights","p");act(admin,"partner.approve",{id:"p",evidenceId:"rights"})});
+  check("owned production and external distribution catalog",()=>{for(const [id,model] of [["prod","owned_production"],["dist","partner_referral"]]){act(admin,"offer.create",{id,name:id,scope:"Fixture delivery",model,partnerId:"p",priceCents:75000,costCents:25000});ev("qa-"+id,"offer_qa",id);act(admin,"offer.approve",{id,evidenceId:"qa-"+id})}yes(n.read(alice).offers.length===2)});
+  check("negative economics rejected",()=>reject(()=>act(admin,"offer.create",{id:"bad",name:"Bad",scope:"test",model:"owned_production",priceCents:100,costCents:200})));
+  check("five system objectives supported",()=>{for(const system of ["production","distribution","intelligence","operator","exchange"]){act(alice,"objective.create",{id:system,title:"Fixture "+system,system,targetCents:50000})}yes(n.read(alice).objectives.length===5)});
+  check("forecast classification and expected contribution",()=>{for(const [id,offerId] of [["opp1","prod"],["opp2","dist"]])act(alice,"opportunity.propose",{id,offerId,objectiveId:"operator",buyerHypothesis:"Fixture buyer",closeProbability:0.5,acquisitionCents:1000,downsideCents:2000});yes(n.read(alice).opportunities[0].expectedContributionCents===23000)});
+  check("cross tenant denial",()=>{reject(()=>act(bob,"opportunity.propose",{id:"intrude",offerId:"prod",objectiveId:"operator",buyerHypothesis:"No",closeProbability:1,acquisitionCents:0,downsideCents:0}));yes(n.read(bob).objectives.length===0)});
+  check("order cannot start without authorization",()=>{act(alice,"order.propose",{id:"o1",opportunityId:"opp1"});reject(()=>act(admin,"order.start",{id:"o1"}))});
+  check("authorization requires scoped buyer evidence",()=>{reject(()=>act(alice,"order.authorize",{id:"o1",evidenceId:"rights"}));ev("buyer1","buyer_commitment","o1","op-a");act(alice,"order.authorize",{id:"o1",evidenceId:"buyer1"});yes(n.read(alice).budget.reservedCents===25000)});
+  check("budget oversubscription prevented",()=>{act(alice,"order.propose",{id:"o2",opportunityId:"opp2"});ev("buyer2","buyer_commitment","o2","op-a");reject(()=>act(alice,"order.authorize",{id:"o2",evidenceId:"buyer2"}));yes(n.read(alice).budget.reservedCents===25000)});
+  check("emergency stop prevents new work",()=>{act(admin,"control.stop",{enabled:true,reason:"Fixture stop"});reject(()=>act(admin,"order.start",{id:"o1"}));act(admin,"control.stop",{enabled:false,reason:"Fixture resume"});act(admin,"order.start",{id:"o1"})});
+  check("payment cannot precede delivery",()=>reject(()=>act(admin,"order.reconcile",{id:"o1",evidenceId:"buyer1"})));
+  check("delivery and payment are separate",()=>{ev("delivery1","delivery","o1","op-a");act(admin,"order.deliver",{id:"o1",evidenceId:"delivery1"});ev("payment1","payment","o1","op-a",{amountCents:75000,costCents:26000});act(admin,"order.reconcile",{id:"o1",evidenceId:"payment1"});yes(n.read(alice).metrics.syntheticReconciledContributionCents===49000);yes(n.read(alice).metrics.realVerifiedRevenueCents===0)});
+  check("duplicate commands are idempotent; conflicting payload rejected",()=>{const d={id:"o2",reason:"Fixture cancelled"};const first=act(alice,"order.cancel",d,"cancel");const second=act(alice,"order.cancel",d,"cancel");yes(first.sequence===second.sequence);reject(()=>act(alice,"order.cancel",{...d,reason:"changed"},"cancel"))});
+  check("partner revocation removes distribution offer",()=>{act(admin,"partner.revoke",{id:"p",reason:"Fixture rights revoked"});yes(n.read(alice).offers.length===1)});
+  check("real verification cannot be fabricated",()=>reject(()=>act(admin,"evidence.record",{id:"fake",kind:"payment",subjectId:"o1",operatorId:"op-a",classification:"verified",source:"claim",amountCents:100,costCents:0})));
+  check("replay recovers exact state",()=>{const s=n.read(admin);yes(JSON.stringify(createNetwork(s.events).read(admin))===JSON.stringify(s))});
+  check("returned data cannot mutate kernel",()=>{const s=n.read(admin);s.orders.length=0;yes(n.read(admin).orders.length===2)});
+  return results;
+}
+test('commercial network fixture lifecycle and guardrails',()=>{ const checks=runNetworkChecks(createNetwork); if(checks.length!==19) throw Error('missing checks'); console.log(checks.join('\n')); });
