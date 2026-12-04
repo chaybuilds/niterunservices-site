@@ -17,6 +17,7 @@ function validate(cap,input){
  assert(input&&typeof input==='object'&&!Array.isArray(input),'input object required');
  assert(JSON.stringify(input).length<=120000,'input too large');
  if(cap==='intelligence.scan'){
+  assert(Object.keys(input).length===5&&Object.keys(input).every(k=>['probabilityLow','probabilityBase','probabilityHigh','acquisitionCents','downsideCents'].includes(k)),'unsupported scenario field');
   const {probabilityLow:l,probabilityBase:b,probabilityHigh:h,acquisitionCents:a,downsideCents:d}=input;
   assert([l,b,h].every(isProb)&&l<=b&&b<=h&&int(a,0,100000000000)&&int(d,0,100000000000),'invalid scenario assumptions');
  }else if(cap.startsWith('production.')){
@@ -35,7 +36,7 @@ export function runCapability(cap,input,state,objective,producer,previous=null){
   return {classification:tag,ownedOffers:owned.length,partnerOffers:partner.length,missing:partner.length?[]:['No active partner distribution offer in this fixture'],proposal:'Review distribution rights and buyer demand before onboarding a real offer.'};
  }
  if(cap==='intelligence.scan'){
-  const ranked=rankOpportunities(state.offers.map(o=>({id:o.id,priceCents:o.priceCents,costCents:o.costCents,...input}))).map(r=>({...r,offerName:state.offers.find(o=>o.id===r.id).name}));
+  const ranked=rankOpportunities(state.offers.map(o=>({...input,id:o.id,priceCents:o.priceCents,costCents:o.costCents}))).map(r=>({...r,offerName:state.offers.find(o=>o.id===r.id).name}));
   const prior=new Set((previous?.ranked||[]).map(r=>r.id));
   return {classification:tag,objectiveId:objective.id,ranked,newOfferIds:ranked.filter(r=>!prior.has(r.id)).map(r=>r.id),withdrawnOfferIds:[...prior].filter(id=>!ranked.some(r=>r.id===id)),proposal:'Validate buyer demand, rights and forecast assumptions; no buyer or deal has been discovered by this scan.'};
  }
