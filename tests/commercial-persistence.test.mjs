@@ -3,9 +3,11 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {openPilotStore} from '../commercial-network/pilot-store.mjs';
 import {pilotActors as a,seedPilot} from '../commercial-network/pilot-seed.mjs';
-test('SQLite restart, idempotency, isolation, atomic rollback and production persistence',()=>{
+const [major,minor]=process.versions.node.split('.').map(Number);
+const sqliteAvailable=major>22||(major===22&&minor>=13);
+test('SQLite restart, idempotency, isolation, atomic rollback and production persistence',{skip:!sqliteAvailable},async()=>{
+  const {openPilotStore}=await import('../commercial-network/pilot-store.mjs');
   const dir=mkdtempSync(join(tmpdir(),'nrs-pilot-'));const path=join(dir,'pilot.sqlite');let s;
   try{
     s=openPilotStore(path);seedPilot(s,a.admin);seedPilot(s,a.admin);
