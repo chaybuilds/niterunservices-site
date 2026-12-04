@@ -1,56 +1,44 @@
-# Commercial Network Core v1 — isolated reference implementation
+# NITERUN Commercial Network — development pilot
 
-NiteRun Services is evolving toward an AI-native wholesale production and commercial distribution network. Independent operators distribute approved offers; NITERUN or an authorized partner fulfills the offer. Revenue must originate in genuine end-buyer transactions, not recruitment or promised earnings.
+This is an **isolated, local-only synthetic commercial network pilot** for the five-system model: production, distribution, intelligence, operator and exchange. It is not the live niterunservices.com application, a production database, or an autonomous workforce. No external orders, messages, listings, payments or commercial commitments occur.
 
-## What this branch contains
+## Run the pilot
 
-- `kernel.mjs`: event-replayable **offline fixture** domain logic for operator objectives, partner rights, offer QA, opportunity proposals, budget reservation, work orders, delivery evidence, payment evidence and reconciliation.
-- `intelligence.mjs`: scenario-based expected contribution, break-even probability, Wilson binomial intervals and opportunity ranking.
-- `../tests/commercial-network.test.mjs` and `../tests/commercial-intelligence.test.mjs`: reproducible Node tests. Run `node --test tests/commercial-network.test.mjs tests/commercial-intelligence.test.mjs`.
-- No changes to existing site routes, deployment, authentication, database, billing, or external integrations.
+Requires Node.js 22.13+ (Node 24 recommended). No npm dependencies, external API calls or paid services are required.
 
-All kernel evidence is explicitly synthetic. The kernel cannot accept an actual verification classification; its real verified revenue stays zero. It is **not** an authenticated server, durable database, external worker, or live marketplace. Replay recovers state from a supplied event history; the caller must persist that history. Actor identity is a trusted input in this offline module, not an authentication mechanism. Never expose apply/read to arbitrary clients.
+Set a private SQLite database path outside the Git repository and two different, randomly generated local tokens of at least 32 characters. Do not commit tokens or use customer credentials. On PowerShell:
 
-## Five-system integration contract
+```powershell
+$env:NRS_PILOT_DB = Join-Path $env:TEMP ('nrs-pilot-' + [guid]::NewGuid().ToString('N') + '.sqlite')
+$env:NRS_PILOT_ADMIN_TOKEN = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+$env:NRS_PILOT_OPERATOR_TOKEN = [guid]::NewGuid().ToString('N') + [guid]::NewGuid().ToString('N')
+npm run commercial:pilot
+```
 
-| System | Implemented in this branch | Next production integration |
-| --- | --- | --- |
-| Production | Owned offer scope, unit economics, QA gate, work order, delivery receipt | Standardized fulfillment templates, versioned outputs, acceptance tests, SLA and rework |
-| Distribution | Partner proposal, rights evidence, approval, revocation, referral/resale offers | Authorized agreements, territory, pricing, attribution and commission settlement |
-| Intelligence | Explicit hypotheses, scenarios, ranking, uncertainty and evidence separation | Approved research adapters, empirical cohort metrics, historical outcomes, calibration and learning reviews |
-| Operator | Tenant-scoped fixture objectives, budget caps, pause, authorized orders | Existing authenticated workspaces, roles, scoped persistent jobs and account connections |
-| Exchange | Shared approved fixture catalog, order state machine, cost reservation, reconciliation | Durable database transactions, external payment/fulfillment adapters, refund and dispute ledger |
+Open http://127.0.0.1:8787 on that same machine. In another shell, obtain the tokens from your own private configuration; do not send them through chat. Sign in with the administrator token and initialize the fixture catalog. Disconnect and connect with the operator token. Run a sample production job, create an objective, evaluate economic scenarios, propose a buyer hypothesis and an order. Administrator-controlled synthetic evidence is required for later order transitions. The advanced command form accepts fixture commands from the authenticated role only. An optional distinct NRS_PILOT_OPERATOR_B_TOKEN exposes a second fixture tenant.
 
-## Proposed first commercial offers (research and validation only)
+The server binds to loopback only; do not expose it via a reverse proxy or deploy it to the public website. The token identities are deliberately fixed test actors, not actual member authentication. All source input must be synthetic or non-sensitive for this pilot. Tokens are kept in browser memory only. Local SQLite data is not encrypted and should not contain real customer records. Existing NRS/Supabase accounts and deployments remain unchanged.
 
-1. Evidence-backed public-business opportunity report with fixed scope and acceptance criteria.
-2. Public website quality/maintenance audit, excluding unauthorized intrusive tests.
-3. Structured product catalog cleanup using customer-provided files.
-4. Standardized business reporting from authorized exports.
-5. Content production package using assets with documented rights and a human QA gate.
+## Implemented capabilities
 
-Validate willingness to pay, delivery quality, direct cost and support burden before publication. External partner offers remain unavailable until contracts explicitly grant distribution rights, specify compensation, and assign fulfillment, refunds and support. No recruitment-based compensation.
+- `kernel.mjs`: explicit operator, partner, offer, opportunity, order and evidence transitions; budget limits; idempotent commands; append-only replay; emergency stop. Evidence is synthetic and cannot represent verified commercial revenue.
+- `intelligence.mjs`: assumption-based scenario estimates, expected contribution, break-even probability, Wilson intervals and ranking. Estimates are not calibrated predictions.
+- `production.mjs`: bounded product catalog normalization/deduplication and contribution reporting, with validation and QA exceptions. Inputs are customer-supplied/unverified. No model inference or third-party fulfillment is invoked.
+- `pilot-store.mjs`: private SQLite event and deliverable persistence; serialized write transactions, atomic command batches, idempotency, bounded history, tenant-specific deliverable retrieval and recovery by replay. Intended for a small local lab, not production throughput.
+- `pilot-seed.mjs`: synthetic catalog, two operator fixtures and partner-rights/QA evidence.
+- `pilot-server.mjs`: loopback HTTP server, bearer token role binding, same-origin enforcement, bounded JSON input and strict content security policy.
+- `pilot-ui.*`: functional five-system operator interface with actual local state, production jobs, economic calculations, objectives and exchange proposals.
 
-## Next engineering increments
+## Verification
 
-1. Audit existing workspace/auth/role schema and reuse existing NRS services, rather than creating an incompatible identity system.
-2. Implement additive server-side catalog and transaction persistence with immutable evidence, transactional budget reservations, versioned offers, membership checks and idempotency. Derive actor and workspace from authenticated server context; never accept claimed role from a client.
-3. Run concurrent budget and tenant-isolation tests on an isolated staging database. Use real payment provider and fulfillment receipts only through reviewed adapters. Add explicit returns/refunds/chargebacks, disputes, tax treatment and settlement controls before money movement.
-4. Build five real workspace views (production, distribution, intelligence, operator and exchange). Reuse existing activity, evidence and approval surfaces; provide catalog filter, order board, partner rights review, objectives and actual-vs-predicted reporting. Keep research-only/fixture capabilities visibly marked.
-5. Implement a persistent job scheduler with leases, bounded retries, deduplication, cancellation and global stop; wire existing approved research worker and validated production capabilities. External inputs are untrusted data. Do not let email or web content grant authority.
-6. Add approved partner onboarding, fulfillment execution, delivery evidence and finance reconciliation. Pilot one owned offer with one genuine paying buyer before adding public operator subscriptions. Partner pilots require written rights and independent attribution. No unapproved paid dependencies.
+Run `npm run check` for repository tests and site build. The existing platform and site suites both rebuild the same output folder, so the npm test script serializes test files. The pilot persistence and HTTP tests require Node 22.13+ and are skipped on earlier versions; the pure-domain and production tests are independent of SQLite. Run `node --test --test-concurrency=1 tests/commercial-*.test.mjs` for only the commercial network.
 
-## Release gates
+## Production integration still required
 
-- Existing site build and tests pass without regression.
-- New Node tests pass; server-side tenant authorization and concurrent reservation verified.
-- Offer QA, actual partner authority, privacy, and evidence provenance demonstrated.
-- End-to-end order and payment/refund lifecycle tested with provider test receipts; live settlement remains disabled until reviewed.
-- At least one genuine external buyer, authorized order, accepted delivery and independently reconciled contribution before claiming commercial readiness.
-- No secrets or customer records in the public repository; no production deploy from this branch without review.
+1. Adapt the domain transitions to the existing authenticated NRS workspaces, deriving identity and membership from server-verified sessions, never client-supplied actor objects.
+2. Implement durable shared database transactions, actual verified evidence adapters and production-grade financial settlement, including corrections/refunds and reconciliation.
+3. Add durable job scheduling, vetted capability dispatch, cancellation and bounded retries, provider spend limits, actual deliverable acceptance and human review.
+4. Contract and verify partner rights; prove real buyer demand and lawful commercial delivery before making offers available.
+5. Integrate real account authorization and approved API adapters. Keep external sending, paid activation and money movement disabled until tested and explicitly authorized.
 
-Rollback: leave the branch unmerged or revert its isolated commits. Existing site and database remain untouched.
-
-## Known limitations
-
-This is a narrow executable reference kernel, not the full commercial platform. It has no live persistence, authenticated API, production workforce, email sending, partner agreements, commerce execution, actual orders, or real payment receipts. The state transition model is deliberately single-process; persistent atomic transactions, cancellation/rework, evidence verification, accounting and concurrency need production implementations. Probability ranges are assumptions, not calibrated forecasts. The cohort estimate is descriptive rather than causal.
+Do not merge or publish this local fixture as a commercially ready system. No synthetic order, delivery, payment or financial result may be treated as actual revenue.
