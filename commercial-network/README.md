@@ -42,3 +42,7 @@ Run `npm run check` for repository tests and site build. The existing platform a
 5. Integrate real account authorization and approved API adapters. Keep external sending, paid activation and money movement disabled until tested and explicitly authorized.
 
 Do not merge or publish this local fixture as a commercially ready system. No synthetic order, delivery, payment or financial result may be treated as actual revenue.
+
+## Persistent workforce (build 3)
+
+The local server now starts a bounded scheduler loop automatically. Missions persist in SQLite, run at most five per tick, honor the existing pause/global-stop controls, expire, retry at most three consecutive failures, and write append-only receipts. Open the Workforce view to select a fixture objective, schedule one of eight allowlisted capabilities, and inspect its result. A mission is bounded to 25 successful executions and 30 days; local server downtime does not cause a backlog burst. Production/learning/discovery outputs are fixture or supplied-input analyses, not verified commercial revenue. The authenticated website dashboard has a read-only bridge to its existing session-scoped research and approval data; it is not a background dispatch system. See [WORKFORCE_BLUEPRINT.md](WORKFORCE_BLUEPRINT.md) for the exact authority model, learning process, and production gates.
