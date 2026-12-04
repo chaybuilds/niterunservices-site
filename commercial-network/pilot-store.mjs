@@ -1,10 +1,11 @@
 import {DatabaseSync} from 'node:sqlite';
 import {createNetwork} from './kernel.mjs';
 import {produceDeliverable} from './production.mjs';
+import {createWorkforce} from './workforce.mjs';
 
 // Local synthetic pilot only. Callers must authenticate actors before reaching this module.
 // A SQLite write transaction serializes the complete replay / authorization / reservation / append.
-export function openPilotStore(filename, {networkFactory=createNetwork, producer=produceDeliverable}={}){
+export function openPilotStore(filename, {networkFactory=createNetwork, producer=produceDeliverable,clock=Date.now}={}){
   const db=new DatabaseSync(filename);
   db.exec('PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL;');
   db.exec(`CREATE TABLE IF NOT EXISTS pilot_events(sequence INTEGER PRIMARY KEY,payload TEXT NOT NULL);
@@ -56,5 +57,6 @@ export function openPilotStore(filename, {networkFactory=createNetwork, producer
       return result;
     });
   }
-  return {dispatchMany,dispatch:(actor,command)=>dispatchMany(actor,[command])[0],read,runProduction,close:()=>db.close()};
+  const workforce=createWorkforce({db,transaction,networkRead:actor=>networkFactory(history()).read(actor),producer,clock});
+  return {dispatchMany,dispatch:(actor,command)=>dispatchMany(actor,[command])[0],read,runProduction,workforce,close:()=>db.close()};
 }
