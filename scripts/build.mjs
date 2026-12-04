@@ -1,5 +1,6 @@
 import {mkdir,writeFile,rm,copyFile} from 'node:fs/promises';
 import {join,resolve,dirname} from 'node:path';
+import {platformKit,platformPages,SUPABASE} from './platform.mjs';
 
 const DIST=resolve('dist');
 const HOST='https://niterunservices.com';
@@ -77,20 +78,20 @@ function partnerForm(depth){
  <div class='form-status' role='status' aria-live='polite' aria-atomic='true'></div></form>`;
 }
 function mainNav(depth){
- const links=[['Services','services/'],['Commercial','commercial/'],['Providers','partners/'],['Locations','#locations'],['About','about/']];
- const linkHtml=links.map(([text,route])=>'<a href="'+(route.startsWith('#')?href(depth,'')+route:href(depth,route))+'">'+text+'</a>').join('');
+ const links=[['Home services','local/'],['Commercial','commercial/'],['Providers','partners/'],['Locations','local/#locations'],['AI business services','']];
+ const linkHtml=links.map(([text,route])=>'<a href="'+href(depth,route)+'">'+text+'</a>').join('');
  return `<header class="header"><div class="header-inner wrap">
- <a class="wordmark" href="${href(depth)}" aria-label="NiteRun Services — homepage"><span class="mark"><span>N</span></span><span class="brand-stack"><strong>NITERUN</strong><small>SERVICES</small></span></a>
+ <a class="wordmark" href="${href(depth,'local/')}" aria-label="NiteRun Services local home services"><span class="mark"><span>N</span></span><span class="brand-stack"><strong>NITERUN</strong><small>SERVICES</small></span></a>
  <nav class="nav-desktop" aria-label="Primary navigation">${linkHtml}</nav>
- <div class="nav-actions"><a class="nav-quote" href="${href(depth)}#request">Get a quote <span aria-hidden="true">↗</span></a>
- <details class="mobile-menu"><summary aria-label="Open navigation menu"><span></span><span></span><span></span></summary><nav aria-label="Mobile navigation">${linkHtml}<a href="${href(depth)}#request">Request an estimate</a></nav></details></div>
+ <div class="nav-actions"><a class="nav-quote" href="${href(depth,'local/')}#request">Get a quote <span aria-hidden="true">↗</span></a>
+ <details class="mobile-menu"><summary aria-label="Open navigation menu"><span></span><span></span><span></span></summary><nav aria-label="Mobile navigation">${linkHtml}<a href="${href(depth,'local/')}#request">Request an estimate</a></nav></details></div>
  </div></header>`;
 }
 function footer(depth){
  return `<footer class="footer"><div class="wrap footer-grid">
- <div class="footer-brand"><a class="wordmark" href="${href(depth)}"><span class="mark"><span>N</span></span><span class="brand-stack"><strong>NITERUN</strong><small>SERVICES</small></span></a><p>One coordinated place to request home, vehicle and seasonal services. Availability is reviewed before bookings are confirmed.</p></div>
- <div><h3>Explore</h3><a href="${href(depth,'services/')}">All services</a><a href="${href(depth,'cleaning/wilmington/')}">Wilmington requests</a><a href="${href(depth,'cleaning/raleigh/')}">Raleigh requests</a><a href="${href(depth,'cleaning/charlotte/')}">Charlotte requests</a></div>
- <div><h3>Information</h3><a href="${href(depth,'about/')}">How we work</a><a href="${href(depth,'privacy/')}">Privacy</a><a href="mailto:chayson@niterun.com?subject=NiteRun%20Services%20question">Contact</a><a href="${href(depth)}#request">Request a quote</a></div>
+ <div class="footer-brand"><a class="wordmark" href="${href(depth,'local/')}"><span class="mark"><span>N</span></span><span class="brand-stack"><strong>NITERUN</strong><small>SERVICES</small></span></a><p>One coordinated place to request home, vehicle and seasonal services. Availability is reviewed before bookings are confirmed.</p></div>
+ <div><h3>Explore</h3><a href="${href(depth,'local/')}">All home services</a><a href="${href(depth,'cleaning/wilmington/')}">Wilmington requests</a><a href="${href(depth,'cleaning/raleigh/')}">Raleigh requests</a><a href="${href(depth,'cleaning/charlotte/')}">Charlotte requests</a></div>
+ <div><h3>Information</h3><a href="${href(depth)}">AI business services</a><a href="${href(depth,'privacy/')}">Privacy</a><a href="mailto:chayson@niterun.com?subject=NiteRun%20Services%20question">Contact</a><a href="${href(depth,'local/')}#request">Request a quote</a></div>
  </div><div class="wrap footer-bottom"><span>© ${new Date().getFullYear()} NiteRun Services · A NITE Run Delivery LLC service platform.</span><span>Requests are not bookings. No guaranteed availability or results.</span></div></footer>`;
 }
 function shell({title,desc,route,depth=0,content,robots='index,follow',bodyClass=''}){
@@ -149,7 +150,7 @@ function serviceCard(s,depth){
 function locationPills(depth,service='cleaning'){
  return CITIES.map(c=>`<a class="city-pill" href="${href(depth,service+'/'+c.slug+'/')}"><span>${icon('pin',19)}<strong>${c.name}</strong></span><span>Check availability →</span></a>`).join('');
 }
-const homeBody=`
+const homeBody=depth=>`
  <section class="hero" aria-labelledby="hero-title"><div class="wrap hero-layout">
  <div class="hero-copy"><div class="eyebrow"><span class="eyebrow-rule"></span> A NEW STANDARD FOR GETTING THINGS DONE</div>
  <h1 id="hero-title">Your place.<br>Your plans.<br><em>One simple request.</em></h1>
@@ -159,16 +160,16 @@ const homeBody=`
  </div><div class="hero-art">${scene}</div></div><div class="hero-border wrap"><span>THE NITERUN NETWORK / SERVICES</span><span>NORTH CAROLINA REQUEST PORTAL</span><span>EST. 2026</span></div></section>
  <section class="section section-services" id="services"><div class="wrap">
  <div class="section-heading"><div><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> WHAT DO YOU NEED?</div><h2>One network.<br><i>Many ways to help.</i></h2></div><p>Different projects, one clear place to begin. Choose a service to view its scope and request local availability.</p></div>
- <div class="service-grid">${SERVICES.map(s=>serviceCard(s,0)).join('')}</div>
+ <div class="service-grid">${SERVICES.map(s=>serviceCard(s,depth)).join('')}</div>
  <div class="section-footnote">More service lines may be added after demand, professional qualifications and fulfillment are verified.</div>
  </div></section>
  <section class="section section-how" id="how"><div class="wrap"><div class="section-heading"><div><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> AN EASIER WAY FORWARD</div><h2>Less searching.<br><i>More clarity.</i></h2></div><p>We coordinate the early steps so you can make an informed decision without assuming an inquiry means a reservation.</p></div>
  <div class="steps"><div><span class="step-num">01</span><h3>Choose your service</h3><p>Select what you need and the city you’re asking about.</p></div><div><span class="step-num">02</span><h3>Describe your project</h3><p>Give us enough detail to understand the work.</p></div><div><span class="step-num">03</span><h3>Review availability</h3><p>We check potential fulfillment options and necessary qualifications.</p></div><div><span class="step-num">04</span><h3>Confirm the details</h3><p>Pricing and scheduling must be approved before any job is booked.</p></div></div>
  </div></section>
- <section class="section section-cities" id="locations"><div class="wrap city-layout"><div class="city-intro"><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> LOCAL REQUESTS</div><h2>Right service.<br><i>Right location.</i></h2><p>Start with a city-specific page. Each form opens with the area and service already selected, making it easier to describe exactly what you need.</p><small>Location pages accept inquiries; they do not imply a staffed office or guaranteed availability.</small></div><div class="city-list">${locationPills(0)}</div></div></section>
+ <section class="section section-cities" id="locations"><div class="wrap city-layout"><div class="city-intro"><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> LOCAL REQUESTS</div><h2>Right service.<br><i>Right location.</i></h2><p>Start with a city-specific page. Each form opens with the area and service already selected, making it easier to describe exactly what you need.</p><small>Location pages accept inquiries; they do not imply a staffed office or guaranteed availability.</small></div><div class="city-list">${locationPills(depth)}</div></div></section>
  <section class="section section-values"><div class="wrap values"><div class="value-primary"><span class="overline">THE NITERUN WAY</span><h2>A better experience<br>starts with <em>honesty.</em></h2></div>
  <div class="value-items"><div>${icon('shield',28)}<h3>No imaginary guarantees.</h3><p>We don't manufacture reviews, promise a technician is available, or call a request a confirmed booking.</p></div><div>${icon('check',28)}<h3>Scope before surprises.</h3><p>We aim to clarify expectations, provider requirements and quotes before work is agreed.</p></div></div></div></section>
- <section class="section section-request" id="request"><div class="wrap request-layout"><div class="request-intro"><div class="eyebrow"><span class="eyebrow-rule"></span> START HERE</div><h2>Tell us about<br><em>your next project.</em></h2><p>No account to create. No payment required to submit. Just a straightforward request for a possible quote.</p><div class="request-chips"><span>Home</span><span>Vehicle</span><span>Property</span><span>Seasonal</span></div><p class="request-contact">Have a question? <a href="mailto:chayson@niterun.com?subject=NiteRun%20Services%20question">Email NiteRun Services</a></p></div><div class="request-panel">${requestForm(0)}</div></div></section>
+ <section class="section section-request" id="request"><div class="wrap request-layout"><div class="request-intro"><div class="eyebrow"><span class="eyebrow-rule"></span> START HERE</div><h2>Tell us about<br><em>your next project.</em></h2><p>No account to create. No payment required to submit. Just a straightforward request for a possible quote.</p><div class="request-chips"><span>Home</span><span>Vehicle</span><span>Property</span><span>Seasonal</span></div><p class="request-contact">Have a question? <a href="mailto:chayson@niterun.com?subject=NiteRun%20Services%20question">Email NiteRun Services</a></p></div><div class="request-panel">${requestForm(depth)}</div></div></section>
  <section class="section section-faq"><div class="wrap faq-layout"><div><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> GOOD TO KNOW</div><h2>Questions,<br><i>answered.</i></h2></div><div class="faq-list">
  <details><summary>Is a service request a booking?</summary><p>No. Submitting a request starts an availability and scope review. Pricing and the appointment must be confirmed separately.</p></details>
  <details><summary>Does it cost anything to request an estimate?</summary><p>No. There is no charge to submit your inquiry. If work is available, you'll review any quote and payment terms before confirming.</p></details>
@@ -176,23 +177,18 @@ const homeBody=`
  <details><summary>Who completes the work?</summary><p>Services may be fulfilled by independent providers. Ask about provider qualifications, insurance or specific requirements in the request; we'll clarify them before booking where possible.</p></details>
  </div></div></section>`;
 function serviceBody(s){
- return `<section class="route-hero"><div class="wrap route-hero-inner"><div class="route-copy"><div class="breadcrumb"><a href="../../">Services</a><span>/</span><span>${s.name}</span></div><span class="eyebrow"><span class="eyebrow-rule"></span> NITERUN SERVICES / ${s.count}</span><h1>${s.name}<br><em>${s.line}</em></h1><p>${s.detail}</p><a class="btn btn-primary" href="#request">Request a ${s.type.toLowerCase()} quote ${icon('arrow',19)}</a></div><div class="route-art route-art-${s.slug}">${icon(s.glyph,112)}<span>${s.type}</span></div></div></section>
+ return `<section class="route-hero"><div class="wrap route-hero-inner"><div class="route-copy"><div class="breadcrumb"><a href="../../local/">Home services</a><span>/</span><span>${s.name}</span></div><span class="eyebrow"><span class="eyebrow-rule"></span> NITERUN SERVICES / ${s.count}</span><h1>${s.name}<br><em>${s.line}</em></h1><p>${s.detail}</p><a class="btn btn-primary" href="#request">Request a ${s.type.toLowerCase()} quote ${icon('arrow',19)}</a></div><div class="route-art route-art-${s.slug}">${icon(s.glyph,112)}<span>${s.type}</span></div></div></section>
  <section class="section section-cities" id="locations"><div class="wrap city-layout"><div class="city-intro"><span class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> CHOOSE YOUR CITY</span><h2>Start where<br><i>you are.</i></h2><p>These links preset your location and ${s.type.toLowerCase()} request. Availability varies by project and provider.</p></div><div class="city-list">${locationPills(2,s.slug)}</div></div></section>
  <section class="section section-request" id="request"><div class="wrap request-layout"><div class="request-intro"><span class="eyebrow"><span class="eyebrow-rule"></span> ${s.name.toUpperCase()} QUOTES</span><h2>Your project.<br><em>Our next step.</em></h2><p>Describe your request. We'll review feasibility, scope and available providers before any booking.</p></div><div class="request-panel">${requestForm(2,s.slug)}</div></div></section>`;
 }
 function cityBody(s,c){
- return `<section class="route-hero city-hero"><div class="wrap route-hero-inner"><div class="route-copy"><div class="breadcrumb"><a href="../../">All services</a><span>/</span><a href="../../services/${s.slug}/">${s.name}</a><span>/</span><span>${c.name}</span></div>
+ return `<section class="route-hero city-hero"><div class="wrap route-hero-inner"><div class="route-copy"><div class="breadcrumb"><a href="../../local/">All home services</a><span>/</span><a href="../../services/${s.slug}/">${s.name}</a><span>/</span><span>${c.name}</span></div>
  <span class="eyebrow"><span class="eyebrow-rule"></span> ${c.region.toUpperCase()} · SERVICE REQUESTS</span><h1>${s.name}<br><em>in ${c.name}.</em></h1>
  <p>${s.detail} Request an estimate in ${c.name}, NC. We will confirm local availability, eligibility and price before anything is scheduled.</p>
  <a href="#request" class="btn btn-primary">Start my ${c.name} request ${icon('arrow',19)}</a></div><div class="route-art route-art-${s.slug}">${icon(s.glyph,112)}<span>${c.name}, NC</span></div></div></section>
  <section class="section section-cities city-route-notice"><div class="wrap notice-panel">${icon('pin',24)}<p><strong>${c.name} request portal</strong> · ${c.hint}. This page does not represent a separate physical office or a confirmed local Google Business Profile.</p></div></section>
  <section class="section section-request" id="request"><div class="wrap request-layout"><div class="request-intro"><span class="eyebrow"><span class="eyebrow-rule"></span> PRESELECTED FOR YOU</span><h2>${s.type}.<br><em>${c.name}.</em></h2><p>These details are already selected in the request form, so you can move straight to describing the project.</p><p class="request-contact">Different area or task? Change the selections in the form.</p></div><div class="request-panel">${requestForm(2,s.slug,c.slug)}</div></div></section>`;
 }
-function serviceIndex(){
- return `<section class="route-hero"><div class="wrap route-hero-inner"><div class="route-copy"><span class="eyebrow"><span class="eyebrow-rule"></span> OUR SERVICE LINES</span><h1>One platform.<br><em>Everyday projects.</em></h1><p>Four starting divisions. One place to understand options and request estimates without juggling multiple websites.</p><a class="btn btn-primary" href="../#request">Make a request ${icon('arrow',19)}</a></div><div class="route-art route-art-services">${icon('clean',100)}<span>Discover NiteRun Services</span></div></div></section>
- <section class="section section-services"><div class="wrap"><div class="service-grid">${SERVICES.map(s=>serviceCard(s,1)).join('')}</div></div></section>`;
-}
-const aboutBody=`<section class="route-hero"><div class="wrap route-hero-inner"><div class="route-copy"><span class="eyebrow"><span class="eyebrow-rule"></span> ABOUT THE PLATFORM</span><h1>Built to make<br><em>requests simpler.</em></h1><p>NiteRun Services brings multiple service divisions under one brand and one intake process, operated by NITE Run Delivery LLC. We're building the operational network step by step, with verified fulfillment ahead of empty promises.</p><a href="../#request" class="btn btn-primary">Request availability ${icon('arrow',19)}</a></div><div class="route-art">${icon('shield',118)}<span>Clarity before booking</span></div></div></section><section class="section"><div class="wrap rich-text"><h2>One operating system, not four disconnected websites.</h2><p>NiteClean, NiteDetail, NiteWash and NiteHolidays are service divisions of NiteRun Services—not separate legal subsidiaries by default. Customers can request estimates through one website and our team can review each inquiry by service and city.</p><h2>Independent fulfillment, transparent next steps.</h2><p>When projects can be fulfilled, independent service professionals may do the work. We will verify availability and discuss qualifications, pricing, scope and scheduling before a service is confirmed. Neither an inquiry nor a page for a city means providers are already available there.</p><h2>Interested in collaborating?</h2><p>Independent providers can <a href="../partners/">apply to join the referral network</a> free. Providers quote, contract and bill customers directly. NITERUN earns only separately agreed provider-paid network fees after successful work. No work or earnings are guaranteed.</p></div></section>`;
 const privacyBody=`<section class="route-hero simple-hero"><div class="wrap route-hero-inner"><div class="route-copy"><span class="eyebrow"><span class="eyebrow-rule"></span> YOUR INFORMATION</span><h1>Privacy,<br><em>without guesswork.</em></h1><p>What we collect when you ask for help and how to reach us about your information.</p></div></div></section><section class="section"><div class="wrap rich-text"><p><strong>Effective date:</strong> November 19, 2026.</p>
  <h2>Who operates this site?</h2><p>NiteRun Services is a service platform operated by NITE Run Delivery LLC. Contact: <a href="mailto:chayson@niterun.com">chayson@niterun.com</a>.</p>
  <h2>What information do we collect?</h2><p>When you submit an inquiry, we ask for your name, email, selected service and city, timing, project description, and your consent to contact you. You may optionally provide a phone number and ZIP code. We may record basic source-attribution data with your request. A separate short-lived, pseudonymous abuse-prevention record helps rate-limit submissions. When independent providers submit the free network interest form, we collect their company name, contact name, business email, optional phone, market, service categories, optional capability notes and their consent to be contacted solely about possible network participation. Provider interest is stored privately and is not a confirmed partnership. Please avoid sending payment cards, government IDs, passwords or medical information through either form.</p>
@@ -249,11 +245,9 @@ async function save(path,contents){
 await rm(DIST,{recursive:true,force:true});
 await mkdir(DIST,{recursive:true});
 // The GitHub Pages Actions custom domain is configured via repository Settings, not a CNAME artifact.
-await save('index.html',shell({title:'Home, vehicle and seasonal services — one simple request',desc:'One place to request cleaning, detailing, exterior washing and holiday service estimates in North Carolina. Review availability before booking.',route:'/',depth:0,content:homeBody,bodyClass:'home'}));
-await save('services/index.html',shell({title:'Explore our services',desc:'Explore NiteClean, NiteDetail, NiteWash and NiteHolidays. Request clear scope and local availability before scheduling.',route:'/services/',depth:1,content:serviceIndex()}));
+await save('local/index.html',shell({title:'Home, vehicle and seasonal services — one simple request',desc:'One place to request cleaning, detailing, exterior washing and holiday service estimates in North Carolina. Review availability before booking.',route:'/local/',depth:1,content:homeBody(1),bodyClass:'home'}));
 await save('partners/index.html',shell({title:'Join the NITERUN Independent Provider Network',desc:'Express free interest as an independent cleaning or facilities provider. You keep your own customers, contracts and direct payments. No guaranteed work.',route:'/partners/',depth:1,robots:'noindex,follow',content:partnersBody}));
 await save('commercial/index.html',shell({title:'NITE FACILITIES — Commercial cleaning inquiries in Wilmington, NC',desc:'Request commercial property turnover, post-construction final cleaning and recurring facility cleaning estimates in Wilmington. All availability requires verification.',route:'/commercial/',depth:1,robots:'noindex,follow',content:commercialBody}));
-await save('about/index.html',shell({title:'About NiteRun Services',desc:'Learn how NiteRun Services coordinates independent home, auto and seasonal service requests with transparent booking steps.',route:'/about/',depth:1,content:aboutBody}));
 await save('privacy/index.html',shell({title:'Privacy policy',desc:'Learn how NiteRun Services handles service request information, privacy choices and contact preferences.',route:'/privacy/',depth:1,content:privacyBody}));
 for(const service of SERVICES){
  await save('services/'+service.slug+'/index.html',shell({title:service.name+' — '+service.type,desc:service.summary+' Learn about the scope and request a local quote without a confirmed booking.',route:'/services/'+service.slug+'/',depth:2,content:serviceBody(service)}));
@@ -266,12 +260,17 @@ for(const service of SERVICES){
   }));
  }
 }
-await save('404.html',shell({title:'Page not found',desc:'Find a service or request an estimate with NiteRun Services.',route:'/404.html',depth:0,robots:'noindex,follow',content:'<section class="route-hero simple-hero"><div class="wrap route-hero-inner"><div class="route-copy"><div class="eyebrow">ERROR 404</div><h1>Wrong turn.<br><em>Right place.</em></h1><p>That address isn’t here. Choose a service or head back to the home page.</p><a class="btn btn-primary" href="./">Back to services →</a></div></div></section>'}));
-await save('robots.txt','User-agent: *\nAllow: /\nSitemap: '+HOST+'/sitemap.xml\n');
-const sitemapRoutes=['/','/services/','/about/','/privacy/',...SERVICES.map(s=>'/services/'+s.slug+'/')];
+const kit=platformKit({esc,href,icon});
+const platform=platformPages(kit,{href,esc,icon});
+for(const [path,html] of platform)await save(path,html);
+await save('assets/nrs-config.js','window.NRS_CONFIG='+JSON.stringify({url:SUPABASE.url,key:SUPABASE.key,worker:SUPABASE.url+'/functions/v1/nrs-research-worker'})+';\n');
+await save('robots.txt','User-agent: *\nAllow: /\nDisallow: /app/\nDisallow: /admin/\nSitemap: '+HOST+'/sitemap.xml\n');
+const sitemapRoutes=['/','/services/','/how-it-works/','/pricing/','/security/','/integrations/','/about/','/support/','/legal/terms/','/legal/privacy/','/local/','/privacy/',
+ ...['customer-acquisition','amazon-commerce','b2b-brokerage','service-brokerage','affiliate-commerce'].map(x=>'/services/'+x+'/'),...SERVICES.map(s=>'/services/'+s.slug+'/')];
 await save('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+sitemapRoutes.map(route=>'  <url><loc>'+canonical(route)+'</loc></url>').join('\n')+'\n</urlset>\n');
 await mkdir(join(DIST,'assets'),{recursive:true});
 await copyFile(resolve('assets/site.css'),join(DIST,'assets','site.css'));
 await copyFile(resolve('assets/site.js'),join(DIST,'assets','site.js'));
 await copyFile(resolve('assets/favicon.svg'),join(DIST,'assets','favicon.svg'));
-console.log(JSON.stringify({status:'BUILT',pages:1+1+1+1+1+1+SERVICES.length*(1+CITIES.length)+1,totalRoutes:SERVICES.length*CITIES.length,generatedDirectory:DIST,quoteEndpoint:API}));
+for(const f of ['platform.css','nrs-client.js','auth.js','app.js','admin.js'])await copyFile(resolve('assets/'+f),join(DIST,'assets',f));
+console.log(JSON.stringify({status:'BUILT',platformPages:platform.length,localPages:4+SERVICES.length*(1+CITIES.length),totalRoutes:SERVICES.length*CITIES.length,generatedDirectory:DIST,quoteEndpoint:API}));

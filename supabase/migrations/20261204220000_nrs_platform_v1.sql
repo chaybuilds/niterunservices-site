@@ -5,7 +5,7 @@
 
 -- ---------------------------------------------------------------- registry
 CREATE TABLE IF NOT EXISTS public.nrs_service_definitions (
-  id text PRIMARY KEY CHECK (id ~ '^[a-z][a-z-]{2,40}$'),
+  id text PRIMARY KEY CHECK (id ~ '^[a-z][a-z0-9-]{2,40}$'),
   version integer NOT NULL CHECK (version >= 1),
   name text NOT NULL,
   availability text NOT NULL CHECK (availability IN ('staging_pilot','in_development','planned')),
@@ -179,10 +179,8 @@ RETURNS trigger LANGUAGE plpgsql SET search_path = public, pg_temp AS $$
 BEGIN
   RAISE EXCEPTION '% is append-only', TG_TABLE_NAME USING ERRCODE = '42501';
 END $$;
-DROP TRIGGER IF EXISTS nrs_evidence_append_only ON public.nrs_evidence_records;
 CREATE TRIGGER nrs_evidence_append_only BEFORE UPDATE OR DELETE ON public.nrs_evidence_records
   FOR EACH ROW WHEN (pg_trigger_depth() < 1) EXECUTE FUNCTION public.nrs_forbid_mutation();
-DROP TRIGGER IF EXISTS nrs_audit_append_only ON public.nrs_audit_events;
 CREATE TRIGGER nrs_audit_append_only BEFORE UPDATE OR DELETE ON public.nrs_audit_events
   FOR EACH ROW WHEN (pg_trigger_depth() < 1) EXECUTE FUNCTION public.nrs_forbid_mutation();
 
@@ -517,25 +515,19 @@ GRANT SELECT ON public.nrs_workspaces, public.nrs_memberships, public.nrs_servic
   public.nrs_audit_events TO authenticated;
 GRANT SELECT ON public.nrs_admins TO authenticated;
 
-DROP POLICY IF EXISTS nrs_defs_read ON public.nrs_service_definitions;
 CREATE POLICY nrs_defs_read ON public.nrs_service_definitions FOR SELECT TO anon, authenticated USING (true);
-DROP POLICY IF EXISTS nrs_controls_read ON public.nrs_controls;
 CREATE POLICY nrs_controls_read ON public.nrs_controls FOR SELECT TO authenticated USING (true);
-DROP POLICY IF EXISTS nrs_admins_self ON public.nrs_admins;
 CREATE POLICY nrs_admins_self ON public.nrs_admins FOR SELECT TO authenticated USING (user_id = auth.uid());
-DROP POLICY IF EXISTS nrs_ws_read ON public.nrs_workspaces;
 CREATE POLICY nrs_ws_read ON public.nrs_workspaces FOR SELECT TO authenticated USING (public.nrs_can_read(id));
 DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['nrs_memberships','nrs_service_instances','nrs_objectives','nrs_workflow_runs',
     'nrs_evidence_records','nrs_opportunities','nrs_approvals','nrs_audit_events'] LOOP
-    EXECUTE format('DROP POLICY IF EXISTS %I ON public.%I', t || '_read', t);
     EXECUTE format('CREATE POLICY %I ON public.%I FOR SELECT TO authenticated USING (public.nrs_can_read(workspace_id))', t || '_read', t);
   END LOOP;
 END $$;
 -- Platform-level audit rows (workspace_id NULL) are visible to admins only.
-DROP POLICY IF EXISTS nrs_audit_platform_read ON public.nrs_audit_events;
 CREATE POLICY nrs_audit_platform_read ON public.nrs_audit_events FOR SELECT TO authenticated
   USING (workspace_id IS NULL AND public.nrs_is_admin());
 

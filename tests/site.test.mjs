@@ -10,8 +10,8 @@ const read=p=>readFileSync(join(BASE,p),'utf8');
 
 before(()=>execFileSync(process.execPath,['scripts/build.mjs'],{stdio:'pipe'}));
 
-test('23 published pages, 12 city/service routes and key static assets generate',()=>{
- const expected=['index.html','services/index.html','commercial/index.html','partners/index.html','about/index.html','privacy/index.html',
+test('local service pages, 12 city/service routes and key static assets generate',()=>{
+ const expected=['index.html','local/index.html','services/index.html','commercial/index.html','partners/index.html','about/index.html','privacy/index.html',
   ...services.map(s=>'services/'+s+'/index.html'),
   ...services.flatMap(s=>cities.map(c=>s+'/'+c+'/index.html')),
   '404.html','robots.txt','sitemap.xml','assets/site.css','assets/site.js','assets/favicon.svg'];
@@ -19,7 +19,10 @@ test('23 published pages, 12 city/service routes and key static assets generate'
  assert.equal(services.length*cities.length,12);
 });
 test('every internal link in all generated pages resolves to a file within the site',()=>{
- const pages=['index.html','services/index.html','commercial/index.html','partners/index.html','about/index.html','privacy/index.html',
+ const pages=['index.html','local/index.html','services/index.html','commercial/index.html','partners/index.html','about/index.html','privacy/index.html',
+  'how-it-works/index.html','pricing/index.html','security/index.html','integrations/index.html','support/index.html','legal/terms/index.html','legal/privacy/index.html',
+  'login/index.html','signup/index.html','app/index.html','admin/index.html',
+  ...['customer-acquisition','amazon-commerce','b2b-brokerage','service-brokerage','affiliate-commerce'].map(s=>'services/'+s+'/index.html'),
   ...services.map(s=>'services/'+s+'/index.html'),
   ...services.flatMap(s=>cities.map(c=>s+'/'+c+'/index.html'))];
  let inspected=0;
@@ -39,8 +42,8 @@ test('every internal link in all generated pages resolves to a file within the s
  }
  assert.ok(inspected>180,'Insufficient internal link coverage '+inspected);
 });
-test('root and service landing pages are SEO accessible without invented local branch claims',()=>{
- const root=read('index.html');
+test('local hub and service landing pages are SEO accessible without invented local branch claims',()=>{
+ const root=read('local/index.html');
  assert.match(root,/meta name="robots" content="index,follow"/);
  assert.match(root,/NITERUN/);
  assert.match(root,/One simple request/);
@@ -62,7 +65,7 @@ test('city request pages remain noindex pending actual provider and GBP eligibil
  }
 });
 test('every request form has explicit consent, protected inquiry language, honeypot and privacy',()=>{
- const pages=['index.html','commercial/index.html',...services.map(s=>'services/'+s+'/index.html'),
+ const pages=['local/index.html','commercial/index.html',...services.map(s=>'services/'+s+'/index.html'),
   ...services.flatMap(s=>cities.map(c=>s+'/'+c+'/index.html'))];
  for(const p of pages){
   const doc=read(p);
@@ -105,14 +108,14 @@ test('responsive, keyboard and motion-reduction guardrails exist',()=>{
  for(const needle of ['@media(max-width:700px)','@media(max-width:390px)',
   '@media(max-width:340px)','prefers-reduced-motion','focus-visible','grid-template-columns'])
   assert.ok(css.includes(needle),'Missing '+needle);
- const home=read('index.html');
+ const home=read('local/index.html');
  assert.match(home,/class="skip-link"/);
  assert.match(home,/aria-label="Primary navigation"/);
  assert.match(home,/class="mobile-menu"/);
  assert.match(home,/role="status" aria-live="polite"/);
 });
 test('business division names are coherent and no separate corporations implied',()=>{
- const about=read('about/index.html');
- for(const name of ['NiteClean','NiteDetail','NiteWash','NiteHolidays'])assert.ok(about.includes(name));
+ const about=read('about/index.html'),local=read('local/index.html');
+ for(const name of ['NiteClean','NiteDetail','NiteWash','NiteHolidays'])assert.ok(local.includes(name)&&about.includes(name),name);
  assert.match(about,/not separate legal subsidiaries/i);
 });

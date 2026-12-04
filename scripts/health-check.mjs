@@ -2,9 +2,10 @@
 // A working HTTP page or a GitHub Pages redirect is not evidence of secure HTTPS readiness.
 import {lookup,resolveCname} from 'node:dns/promises';
 
-const ORIGIN='https://niterunservices.com/';
-const WWW='https://www.niterunservices.com/';
-const DEFAULT='https://chaybuilds.github.io/niterunservices-site/';
+// The local request intake moved to /local/ when the platform took the root (2026-12-04).
+const ORIGIN='https://niterunservices.com/local/';
+const WWW='https://www.niterunservices.com/local/';
+const DEFAULT='https://chaybuilds.github.io/niterunservices-site/local/';
 const API='https://niterun.com/api/services-intake';
 const ips=new Set(['185.199.108.153','185.199.109.153','185.199.110.153','185.199.111.153']);
 
