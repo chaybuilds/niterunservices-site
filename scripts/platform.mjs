@@ -1,6 +1,7 @@
 // NiteRun Services platform pages. All service, catalog and capability content comes from platform/*.json,
 // the same files that seed the database registries, so the site and the database never disagree.
 import {readFileSync} from 'node:fs';
+import {SERVICE_LABELS,SOURCE_LABELS} from '../assets/growth-intelligence.mjs';
 const J=f=>JSON.parse(readFileSync(new URL('../platform/'+f,import.meta.url),'utf8'));
 export const DEFS=J('service-definitions.json');
 export const CATALOG=J('catalog.json');
@@ -43,7 +44,7 @@ export function platformKit({esc,href,icon}){
  const pill=(t,c)=>`<span class="st ${c}">${t}</span>`;
  const badge=a=>pill(AVAIL[a].short,AVAIL[a].cls);
  const mbadge=m=>pill(MATURITY[m].label,MATURITY[m].cls);
- const links=[['Book a cleaning','clean/'],['Own a company','own/'],['Businesses','businesses/'],['AI workforce','workforce/'],['Pricing','pricing/'],['How it works','how-it-works/']];
+ const links=[['Find services','#request'],['Book a cleaning','clean/'],['Own a company','own/'],['Enterprise platform','enterprise/'],['How it works','how-it-works/']];
  const nav=depth=>{const html=links.map(([t,r])=>`<a href="${href(depth,r)}">${t}</a>`).join('');
   return `<header class="header"><div class="header-inner wrap">
   <a class="wordmark" href="${href(depth)}" aria-label="NiteRun Services home"><span class="mark"><span>N</span></span><span class="brand-stack"><strong>NITERUN</strong><small>SERVICES</small></span></a>
@@ -88,13 +89,44 @@ export function platformPages(kit,{href,esc,icon}){
  const journey=()=>`<ol class="journey">${JOURNEY.map(([t,d],i)=>`<li><span class="step-num">${String(i+1).padStart(2,'0')}</span><div><h3>${t}</h3><p>${d}</p></div></li>`).join('')}</ol>`;
  const cta=(depth)=>`<section class="section p-cta"><div class="wrap p-cta-inner"><div><h2>Launch your business on NITERUN.</h2><p>Starter is free during the pilot. No card. You own the business.</p></div><a class="btn btn-primary" href="${href(depth,'signup/')}">Launch your business ${icon('arrow',19)}</a></div></section>`;
 
- add('index.html',{title:'AI that does the work of building and operating your business',route:'/',depth:0,bodyClass:'home',
+ add('index.html',{title:'What do you need done?',route:'/',depth:0,bodyClass:'home demand-home',
+  desc:'Request cleaning, detailing, rental turnover, lawn care, property cleanouts, commercial facilities or another service. NiteRun Services reviews local availability before confirming a booking.',
+  scripts:['nrs-config.js','nrs-client.js','service-demand.js'],
+  content:`<section class="hero p-home-hero"><div class="wrap hero-layout">
+   <div class="hero-copy"><div class="eyebrow"><span class="eyebrow-rule"></span> NITERUN SERVICES · YOUR EVERYDAY SERVICE NETWORK</div>
+   <h1 id="hero-title">What do you<br><em>need done?</em></h1>
+   <p class="hero-lead">One place to request services for your home, vehicle, rental or business. Tell us what you need. We check local coverage and coordinate the next step.</p>
+   <div class="hero-actions"><a class="btn btn-primary" href="#request">Request a service ${icon('arrow',19)}</a><a class="btn btn-outline" href="clean/">Explore cleaning</a></div>
+   <div class="hero-details"><span>${icon('check',17)} Free to request</span><span>${icon('check',17)} Availability confirmed before booking</span><span>${icon('check',17)} No automatic charge</span></div></div>
+   <div class="hero-art"><div class="console"><div class="console-head"><span></span><span></span><span></span><b>HOW NITERUN WORKS</b></div>
+    ${[['01','Tell us the need','Describe the work and where it is needed.'],['02','Check local coverage','We review the request against available operating businesses.'],['03','Confirm the service','A responsible business confirms scope, price and availability before booking.']].map(([n,t,d])=>`<div class="console-row"><span class="letter">${n}</span><div><strong>${t}</strong><small>${d}</small></div></div>`).join('')}
+    <p class="console-note">Not every service is available yet. Requests help us decide where to build capacity.</p></div></div>
+  </div><div class="hero-border wrap"><span>REQUEST → REVIEW → CONFIRM → DELIVER</span><span>EST. 2026</span></div></section>
+  <section class="section"><div class="wrap"><div class="section-heading"><div><span class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> SERVICES</span><h2>One destination.<br><i>Different needs.</i></h2></div><p>Cleaning has a dedicated booking request storefront in Wilmington. Other categories are requests for review, not guaranteed availability.</p></div>
+   <div class="svc-grid">${Object.entries(SERVICE_LABELS).map(([id,name],i)=>`<a class="svc-card" href="?service=${id}#request"><div class="svc-top"><span class="letter">${String(i+1).padStart(2,'0')}</span>${pill(id==='cleaning'?'Wilmington pilot · request':'Request only','st-plan')}</div><h3>${esc(name)}</h3><p>${esc({cleaning:'Standard, deep and recurring cleaning.',turnover:'Rental turnovers, linen and property checks.',detailing:'Vehicle cleaning and detailing.',lawn:'Lawn and recurring yard maintenance.',cleanout:'Move-out and property cleanout needs.',facilities:'Commercial property and facility services.',other:'Describe another service you need.'}[id])}</p><span class="svc-link">Request service ${icon('arrow',18)}</span></a>`).join('')}</div></div></section>
+  <section class="section section-alt" id="request"><div class="wrap"><div class="section-heading"><div><span class="eyebrow eyebrow-dark">MAKE A REQUEST</span><h2>Tell us what you need.</h2></div><p>We review real demand and local capacity. This is not a confirmed booking, an instant quote or a guarantee.</p></div>
+   <div class="auth-card pub-card wide"><form data-demand-form>
+    <label class="field"><span>What needs to be done?</span><textarea name="need" required rows="4" minlength="10" maxlength="1200" placeholder="I need a recurring cleaning service for a three-bedroom apartment."></textarea></label>
+    <label class="field"><span>Service category</span><select name="category">${Object.entries(SERVICE_LABELS).map(([id,name])=>`<option value="${id}">${esc(name)}</option>`).join('')}</select></label>
+    <div class="grid2"><label class="field"><span>City</span><input name="city" required maxlength="80" minlength="2" autocomplete="address-level2"></label><label class="field"><span>State (two letters)</span><input name="state" required maxlength="2" minlength="2" pattern="[A-Za-z]{2}" value="NC" autocomplete="address-level1"></label></div>
+    <div class="grid2"><label class="field"><span>ZIP code</span><input name="zip" required maxlength="5" pattern="[0-9]{5}" inputmode="numeric" autocomplete="postal-code"></label><label class="field"><span>When?</span><select name="timing"><option value="flexible">Flexible</option><option value="asap">As soon as possible</option><option value="week">Within a week</option><option value="month">Within a month</option></select></label></div>
+    <div class="grid2"><label class="field"><span>Frequency</span><select name="cadence"><option value="once">One time</option><option value="recurring">Recurring</option><option value="unsure">Not sure</option></select></label><label class="field"><span>How did you hear about us?</span><select name="source">${Object.entries(SOURCE_LABELS).map(([id,name])=>`<option value="${id}">${esc(name)}</option>`).join('')}</select></label></div>
+    <div class="grid2"><label class="field"><span>Your name</span><input name="name" required minlength="2" maxlength="100" autocomplete="name"></label><label class="field"><span>Your email</span><input name="email" type="email" required maxlength="180" autocomplete="email"></label></div>
+    <div hidden aria-hidden="true"><label>Leave blank<input name="trap" tabindex="-1" autocomplete="off"></label></div>
+    <label class="consent"><input type="checkbox" name="consent" required><span>I agree that NiteRun Services may use this request and contact information to assess availability and contact me about this request. No marketing subscription. <a href="legal/privacy/">Privacy policy</a>.</span></label>
+    <p class="muted small">Do not include an exact address, payment information, access codes or other sensitive details. We will confirm scope privately if service is possible.</p>
+    <button class="btn btn-primary btn-block" type="submit">Request service</button><div class="form-status" role="status" aria-live="polite"></div>
+    <noscript><p>Submitting requires JavaScript. Please contact support.</p></noscript>
+   </form></div></div></section>
+  <section class="section"><div class="wrap infra"><a class="infra-card" href="own/"><span class="overline">ENTERPRISE NETWORK</span><h3>Own a service company</h3><p>Apply to operate an independent enterprise using shared operating infrastructure. No earnings promises.</p><span class="svc-link">Explore ownership ${icon('arrow',18)}</span></a><a class="infra-card" href="clean/apply/"><span class="overline">PROVIDER NETWORK</span><h3>Work with service companies</h3><p>Apply as an independent cleaner. Jobs and compensation are not guaranteed.</p><span class="svc-link">Provider application ${icon('arrow',18)}</span></a><a class="infra-card" href="enterprise/"><span class="overline">BUSINESS INFRASTRUCTURE</span><h3>Explore the enterprise platform</h3><p>Business workspace, workforce and existing tools.</p><span class="svc-link">Explore platform ${icon('arrow',18)}</span></a></div></section>`});
+
+ add('enterprise/index.html',{title:'AI that does the work of building and operating your business',route:'/enterprise/',depth:1,bodyClass:'home',
   desc:'Launch and operate an independent business on NITERUN’s AI workforce, wholesale production network and commercial distribution network.',
   content:`<section class="hero p-home-hero"><div class="wrap hero-layout">
    <div class="hero-copy"><div class="eyebrow"><span class="eyebrow-rule"></span> NITERUN SERVICES · COMMERCIAL INFRASTRUCTURE</div>
    <h1 id="hero-title">AI that does the work of <em>building and operating</em> your business.</h1>
    <p class="hero-lead">Launch your own independent business on NITERUN’s persistent AI workforce, wholesale production network and commercial distribution network. You own the business. We provide the infrastructure.</p>
-   <div class="hero-actions"><a class="btn btn-primary" href="signup/">Launch your business ${icon('arrow',19)}</a><a class="btn btn-outline" href="businesses/">See business models</a></div>
+   <div class="hero-actions"><a class="btn btn-primary" href="../signup/">Launch your business ${icon('arrow',19)}</a><a class="btn btn-outline" href="../businesses/">See business models</a></div>
    <div class="hero-details"><span>${icon('check',17)} Your brand, customers and prices</span><span>${icon('check',17)} Every action authorized by you</span><span>${icon('check',17)} Evidence for every result</span></div></div>
    <div class="hero-art"><div class="console" aria-label="Infrastructure layers" role="img">
     <div class="console-head"><span></span><span></span><span></span><b>WHAT POWERS EVERY BUSINESS</b></div>
@@ -102,20 +134,20 @@ export function platformPages(kit,{href,esc,icon}){
     <div class="console-row"><i class="dot g"></i><div><strong>Wholesale production network</strong><small>${CATALOG.length} products and services · ${CATALOG.filter(i=>i.open).length} open for orders today</small></div></div>
     <div class="console-row"><i class="dot y"></i><div><strong>Commercial distribution network</strong><small>Partner applications open · no authorized offers yet</small></div></div>
     <div class="console-row"><i class="dot g"></i><div><strong>Your independent business</strong><small>Identity, offerings, pipeline, orders, ledger, intelligence</small></div></div>
-    <p class="console-note">Status as of this release. See the <a href="capabilities/">capability board</a>.</p></div></div>
+    <p class="console-note">Status as of this release. See the <a href="../capabilities/">capability board</a>.</p></div></div>
   </div><div class="hero-border wrap"><span>LAUNCH → IDENTITY → OFFERINGS → WORKFORCE → DISCOVER → COORDINATE → TRACK → IMPROVE</span><span>EST. 2026</span></div></section>
   <section class="section"><div class="wrap"><div class="section-heading"><div><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> THE EXPERIENCE</div><h2>Your business, operated<br><i>on shared infrastructure.</i></h2></div><p>Every independent business runs on the same infrastructure, with its own brand, customers, objectives, pricing and strategy.</p></div>${journey()}</div></section>
-  <section class="section section-how"><div class="wrap"><div class="section-heading"><div><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> BUSINESS MODELS</div><h2>Six ways to operate.<br><i>One platform.</i></h2></div><p>The Digital Agency and Commercial Distribution models are our initial commercial priorities. Status is exact.</p></div>
-  <div class="svc-grid">${DEFS.map(d=>bizCard(d,0)).join('')}</div></div></section>
+  <section class="section section-how"><div class="wrap"><div class="section-heading"><div><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> BUSINESS MODELS</div><h2>Six ways to operate.<br><i>One platform.</i></h2></div><p>Explore the existing independent business tools and capability registry. Service-company ownership uses the separate Enterprise Network application.</p></div>
+  <div class="svc-grid">${DEFS.map(d=>bizCard(d,1)).join('')}</div></div></section>
   <section class="section"><div class="wrap infra">
-   <a class="infra-card" href="workforce/"><span class="overline">AI WORKFORCE</span><h3>Eight departments, one coordinated system</h3><p>${DEPARTMENTS.map(d=>d[0]).join(' · ')}</p><span class="svc-link">See capabilities ${icon('arrow',18)}</span></a>
-   <a class="infra-card" href="wholesale/"><span class="overline">WHOLESALE PRODUCTION</span><h3>${CATALOG.length} products and services at wholesale</h3><p>Sell under your brand at your own price. Production is purchased per order, separately from membership.</p><span class="svc-link">View catalog ${icon('arrow',18)}</span></a>
-   <a class="infra-card" href="distribution/"><span class="overline">DISTRIBUTION NETWORK</span><h3>Other companies’ products, authorized</h3><p>Partners sign agreements; operators distribute approved offers and partners pay commissions directly.</p><span class="svc-link">How it works ${icon('arrow',18)}</span></a>
+   <a class="infra-card" href="../workforce/"><span class="overline">AI WORKFORCE</span><h3>Eight departments, one coordinated system</h3><p>${DEPARTMENTS.map(d=>d[0]).join(' · ')}</p><span class="svc-link">See capabilities ${icon('arrow',18)}</span></a>
+   <a class="infra-card" href="../wholesale/"><span class="overline">WHOLESALE PRODUCTION</span><h3>${CATALOG.length} products and services at wholesale</h3><p>Sell under your brand at your own price. Production is purchased per order, separately from membership.</p><span class="svc-link">View catalog ${icon('arrow',18)}</span></a>
+   <a class="infra-card" href="../distribution/"><span class="overline">DISTRIBUTION NETWORK</span><h3>Other companies’ products, authorized</h3><p>Partners sign agreements; operators distribute approved offers and partners pay commissions directly.</p><span class="svc-link">How it works ${icon('arrow',18)}</span></a>
   </div></section>
   <section class="section section-values"><div class="wrap values"><div class="value-primary"><span class="overline">THE NITERUN STANDARD</span><h2>Implemented, tested, sold<br>and <em>verified</em> are different things.</h2></div>
   <div class="value-items"><div>${icon('shield',28)}<h3>Honest status.</h3><p>${counts.tested} capabilities are tested, ${counts.implemented} implemented, ${counts.planned} planned. None is labeled commercially available until it is sold and billed.</p></div><div>${icon('check',28)}<h3>No income promises.</h3><p>We earn from production, distribution and infrastructure, not recruitment fees or courses. Results depend on real customers.</p></div></div></div></section>
-  ${cta(0)}
-  <section class="section p-local"><div class="wrap p-local-inner">${icon('pin',22)}<p><strong>Looking for cleaning, detailing, washing or holiday lighting in North Carolina?</strong> Our local request service is <a href="local/">here</a>.</p></div></section>`});
+  ${cta(1)}
+  <section class="section p-local"><div class="wrap p-local-inner">${icon('pin',22)}<p><strong>Looking for cleaning, detailing, washing or holiday lighting in North Carolina?</strong> Our local request service is <a href="../local/">here</a>.</p></div></section>`});
 
  add('businesses/index.html',{title:'Business models',route:'/businesses/',depth:1,desc:'Six independent business models that run on NITERUN infrastructure.',
   content:hero('BUSINESS MODELS','Choose the business<br><em>you want to operate.</em>','Each model is a different way to earn from real commercial activity, on the same workforce, production and distribution infrastructure.')+
@@ -231,7 +263,7 @@ export function platformPages(kit,{href,esc,icon}){
   <h2>Partner applications</h2><p>Partner applications store company details and a contact email for review.</p>
   <h2>Use</h2><p>To run the features you authorize, show evidence, secure the platform and provide support. We do not sell data. Platform administrators can view workspace records to operate and secure the service.</p>
   <h2>Retention and deletion</h2><p>Records are kept while your account is active. Email us to delete your workspace.</p>
-  <h2>Local service requests</h2><p>Requests through our North Carolina local intake follow <a href="../../privacy/">that intake’s privacy notice</a>.</p>`);
+  <h2>Universal service requests</h2><p>When you submit a request from our homepage, we collect your name, email, service description, city, state, ZIP code, timing, frequency, selected acquisition source and consent timestamp. NiteRun Services uses these details to review your request and contact you about it. Platform administrators can review submissions; market planning uses aggregate counts. Submitting is not a marketing subscription, a booking or a payment. Do not submit exact addresses, access codes or sensitive information. Contact us at the address above to request access, correction or deletion, subject to applicable retention requirements.</p><h2>Local service requests</h2><p>Requests through our North Carolina local intake follow <a href="../../privacy/">that intake’s privacy notice</a>.</p>`);
 
  add('services/index.html',{title:'Services',route:'/services/',depth:1,desc:'Wholesale production services and local home services.',
   content:hero('SERVICES','Two kinds<br><em>of services.</em>','Pick the one you are here for.')+
@@ -256,6 +288,7 @@ export function platformPages(kit,{href,esc,icon}){
 
  const appShell=(route,title,bodyClass,script,main)=>add(route.slice(1)+'index.html',{title,route,depth:1,robots:'noindex,nofollow',bodyClass:'app-page '+bodyClass,scripts:['nrs-config.js','nrs-client.js',script],desc:title,content:main});
  appShell('/app/','Business workspace','dash','app.js',`<div class="app" data-app><div class="app-loading" data-loading>Loading your business…</div></div><noscript><p class="wrap">The workspace needs JavaScript.</p></noscript>`);
+ add('admin/growth/index.html',{title:'Growth & market density',route:'/admin/growth/',depth:2,robots:'noindex,nofollow',bodyClass:'app-page admin',scripts:['nrs-config.js','nrs-client.js','growth-admin.js'],desc:'Private demand and market intelligence.',content:'<div class="app" data-growth-admin><div class="app-loading">Checking access…</div></div>'});
  appShell('/admin/','Control center','admin','admin.js',`<div class="app" data-admin><div class="app-loading" data-loading>Checking access…</div></div>`);
  const pub=(route,title,mode,robots,desc,body)=>add(route.slice(1)+'index.html',{title,route,depth:1,robots,bodyClass:'auth-page pub-page',scripts:['nrs-config.js','nrs-client.js','commerce.js'],desc,
   content:`<section class="auth-wrap"><div class="auth-card pub-card" data-commerce="${mode}">${body}</div></section>`});
