@@ -92,7 +92,7 @@ BEGIN
  RETURN jsonb_build_object('periods',v,'database_policy_ready',coalesce(ready,false),'observed_at',now());
 END $$;
 
-CREATE FUNCTION nrs_bo_private.worker_candidates(p_limit int) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $
+CREATE FUNCTION nrs_bo_private.worker_candidates(p_limit int) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
  SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) FROM (
   SELECT j.id AS job_id,j.period_id FROM public.nrs_bo_frontier_jobs j
    JOIN public.nrs_bo_periods p ON p.id=j.period_id AND p.workspace_id=j.workspace_id
@@ -104,15 +104,15 @@ CREATE FUNCTION nrs_bo_private.worker_candidates(p_limit int) RETURNS jsonb LANG
     AND coalesce((SELECT global_execution_enabled FROM public.nrs_controls WHERE id=1),false)
    ORDER BY j.created_at,j.id LIMIT least(greatest(coalesce(p_limit,1),1),5)
  )x
-$;
+$$;
 
 REVOKE ALL ON FUNCTION nrs_bo_private.sales_command(uuid,text,jsonb),nrs_bo_private.sales_summary(uuid),nrs_bo_private.budget_summary(uuid),nrs_bo_private.worker_candidates(int) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION nrs_bo_private.sales_command(uuid,text,jsonb),nrs_bo_private.sales_summary(uuid),nrs_bo_private.budget_summary(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION nrs_bo_private.worker_candidates(int) TO service_role;
-CREATE FUNCTION public.nrs_bo_sales_command(p_workspace uuid,p_action text,p_payload jsonb) RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $ SELECT nrs_bo_private.sales_command(p_workspace,p_action,p_payload) $;
-CREATE FUNCTION public.nrs_bo_sales_summary(p_workspace uuid) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $ SELECT nrs_bo_private.sales_summary(p_workspace) $;
-CREATE FUNCTION public.nrs_bo_budget_summary(p_workspace uuid) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $ SELECT nrs_bo_private.budget_summary(p_workspace) $;
-CREATE FUNCTION public.nrs_bo_worker_candidates(p_limit int) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $ SELECT nrs_bo_private.worker_candidates(p_limit) $;
+CREATE FUNCTION public.nrs_bo_sales_command(p_workspace uuid,p_action text,p_payload jsonb) RETURNS uuid LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.sales_command(p_workspace,p_action,p_payload) $$;
+CREATE FUNCTION public.nrs_bo_sales_summary(p_workspace uuid) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.sales_summary(p_workspace) $$;
+CREATE FUNCTION public.nrs_bo_budget_summary(p_workspace uuid) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.budget_summary(p_workspace) $$;
+CREATE FUNCTION public.nrs_bo_worker_candidates(p_limit int) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.worker_candidates(p_limit) $$;
 REVOKE ALL ON FUNCTION public.nrs_bo_sales_command(uuid,text,jsonb),public.nrs_bo_sales_summary(uuid),public.nrs_bo_budget_summary(uuid),public.nrs_bo_worker_candidates(int) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.nrs_bo_sales_command(uuid,text,jsonb),public.nrs_bo_sales_summary(uuid),public.nrs_bo_budget_summary(uuid) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.nrs_bo_worker_candidates(int) TO service_role;
