@@ -49,3 +49,29 @@ export function rankMarkets(rows){
  return (Array.isArray(rows)?rows:[]).filter(r=>r&&allowed(SERVICE_LABELS,r.category)&&typeof r.city==='string'&&STATES.has(r.state)).map(r=>({...r,...marketDecision(r)}))
   .sort((a,b)=>n(b.uncovered_qualified)-n(a.uncovered_qualified)||n(b.qualified)-n(a.qualified)||n(b.requests)-n(a.requests)||a.city.localeCompare(b.city)||a.category.localeCompare(b.category));
 }
+
+const MODELS=Object.freeze({
+ cleaning:{offer:'Standard, deep, and move-out cleaning; offer recurring visits only after repeatable quality and capacity are demonstrated.',supply:'Local insured cleaners with documented scope, availability, supplies, travel costs and payment terms.',qa:'Room checklist, before/after evidence with customer consent, issue resolution and customer acceptance.'},
+ turnover:{offer:'Rental turnover, linen handling and property condition checks with a defined handover window.',supply:'Qualified cleaners and linen partners; verify access arrangements and turnaround capacity.',qa:'Inventory and readiness checklist, access security, condition evidence and manager acceptance.'},
+ detailing:{offer:'Mobile detailing with vehicle-size and condition-dependent scope.',supply:'Qualified mobile detailers with water/power arrangements, appropriate insurance and disposal requirements.',qa:'Vehicle condition record, scope checklist, consented photos and customer acceptance.'},
+ lawn:{offer:'Defined mowing and routine lawn care; recurring schedules subject to season and conditions.',supply:'Equipped providers with appropriate insurance, route capacity and any locally required credentials.',qa:'Property boundaries, agreed scope, safety checks, completion evidence and weather rescheduling.'},
+ cleanout:{offer:'Property cleanout estimates based on actual volume, material and lawful disposal requirements.',supply:'Qualified insured hauling providers and approved disposal facilities; validate material restrictions.',qa:'Document agreed items, exclude hazardous materials, verify removal and disposal records.'},
+ facilities:{offer:'Scoped commercial facilities work with measurable service standards and agreed recurring frequency.',supply:'Vetted commercial providers with capacity, appropriate credentials, insurance and written service terms.',qa:'Site-specific checklist, issue response, service acceptance and contract compliance.'},
+ other:{offer:'Research the repeated unmet need before defining a product or service.',supply:'Identify lawful, qualified supply and document why it can meet the need.',qa:'Define measurable acceptance criteria with actual customers before offering delivery.'}
+});
+export function operatingBlueprint(row,zips=[]){
+ const model=MODELS[row.category]||MODELS.other;
+ const matching=(Array.isArray(zips)?zips:[]).filter(z=>z.category===row.category&&z.city===row.city&&z.state===row.state);
+ const target=matching.filter(z=>!z.configured_coverage&&n(z.qualified)>0).sort((a,b)=>n(b.qualified)-n(a.qualified)).slice(0,5).map(z=>z.zip);
+ const qualified=n(row.qualified);
+ return {
+  title:(SERVICE_LABELS[row.category]||'Service')+' · '+row.city+', '+row.state,
+  status:qualified>=5?'Investigation candidate':'Collect and validate demand',
+  observations:qualified+' admin-reviewed requests; '+n(row.uncovered_qualified)+' outside configured coverage; '+n(row.qualified_recurring)+' recurring requests; '+n(row.providers_with_current_docs)+' providers with recorded current documents.',
+  targetZips:target,offer:model.offer,supply:model.supply,quality:model.qa,
+  experiment:'Contact consenting requesters to confirm scope and willingness to pay. Obtain written provider quotes and available schedules; test a small number of real customer-funded jobs only after release gates are met.',
+  economics:'Estimate customer price minus provider pay, processing, travel/supplies borne by the operator, acquisition, refunds, insurance and overhead. Replace estimates with observed costs and reconciled payments.',
+  acceptance:'Confirm coverage, insurance, applicable licensing, customer consent, provider agreement, positive measured contribution, quality and refund handling. Stop or revise if any gate fails.',
+  launchAuthorized:false
+ };
+}
