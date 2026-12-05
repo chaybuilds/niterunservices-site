@@ -4,13 +4,14 @@
  const root=document.querySelector('[data-app]');if(!root)return;
  const {auth,db,runWorker,runAudit,newKey}=window.NRS;
  const BASE=location.pathname.replace(/app\/?$/,'');
+ let insights,requests,venture,market;
  const INDUSTRIES={restaurants:'Restaurants',cafes:'Cafes',dentists:'Dental practices',gyms:'Gyms & fitness',auto_repair:'Auto repair',hair_salons:'Hair salons',
   beauty:'Beauty businesses',real_estate:'Real estate offices',law_firms:'Law firms',accountants:'Accounting firms',insurance_agents:'Insurance agencies',
   hotels:'Hotels',veterinary:'Veterinary clinics',car_dealers:'Car dealerships',contractors:'Trades & contractors'};
  const METRICS={qualified_conversations:'Qualified sales conversations',qualified_opportunities:'Qualified opportunities',meetings_booked:'Meetings booked',delivered_audits:'Delivered audits',paying_clients:'Paying clients'};
  const MAT={planned:['Planned','st-plan'],in_development:['In development','st-dev'],implemented:['Implemented','st-dev'],tested:['Tested','st-live'],commercially_available:['Commercially available','st-live'],independently_verified:['Independently verified','st-gold']};
  const DEPTS=['Research','Sales','Marketing','Production','Procurement','Operations','Financial','Intelligence'];
- const NAV=[['overview','Overview'],['identity','1 · Identity & objectives'],['offerings','2 · Catalog & offerings'],['workforce','3 · AI workforce'],['opportunities','4 · Opportunities'],
+ const NAV=[['overview','Overview'],['marketplace','Opportunity marketplace'],['identity','1 · Identity & objectives'],['offerings','2 · Catalog & offerings'],['offer-studio','Offer studio'],['workforce','3 · AI workforce'],['review-workforce','Recurring missions'],['opportunities','4 · Opportunities'],['acquisition','Customer acquisition'],
   ['pipeline','5 · Sales pipeline'],['orders','6 · Orders & fulfillment'],['performance','7 · Performance'],['intelligence','8 · Intelligence'],
   ['activity','Activity & evidence'],['network','Distribution network'],['membership','Membership'],['settings','Settings'],['support','Support']];
  const S={user:null,admin:false,defs:[],catalog:[],caps:[],dist:[],apps:[],ws:null,workspaces:[],profile:null,inst:[],obj:[],runs:[],opps:[],aps:[],audit:[],ctl:null,
@@ -46,22 +47,27 @@
 
  // ---------- data
  async function load(){
-  const w='workspace_id=eq.'+S.ws.id;
+  const ticket=requests.begin(),workspaceId=S.ws.id;
+  const w='workspace_id=eq.'+workspaceId;
   const r=await Promise.all([db.select('nrs_business_profiles',w+'&select=*'),db.select('nrs_service_instances',w+'&select=*'),
    db.select('nrs_objectives',w+'&order=created_at.desc&select=*'),db.select('nrs_workflow_runs',w+'&order=created_at.desc&limit=40&select=*'),
    db.select('nrs_opportunities',w+'&order=score.desc,name.asc&limit=300&select=*'),db.select('nrs_approvals',w+'&order=created_at.desc&limit=150&select=*'),
    db.select('nrs_audit_events',w+'&order=id.desc&limit=150&select=*'),db.select('nrs_controls','id=eq.1&select=global_execution_enabled,reason'),
    db.select('nrs_offerings',w+'&select=*'),db.select('nrs_orders',w+'&order=created_at.desc&limit=200&select=*'),
    db.select('nrs_financial_entries',w+'&order=occurred_on.desc,created_at.desc&limit=500&select=*'),db.select('nrs_proposals',w+'&order=created_at.desc&limit=100&select=*'),
-   db.select('nrs_workspaces','id=eq.'+S.ws.id+'&select=*')]);
+   db.select('nrs_workspaces','id=eq.'+workspaceId+'&select=*')]);
+  if(!requests.isCurrent(ticket)||S.ws.id!==workspaceId)return false;
+  if(!r[12][0]||r[12][0].id!==workspaceId)throw new Error('Workspace access is no longer available.');
   [S.profile]=r[0];S.inst=r[1];S.obj=r[2];S.runs=r[3];S.opps=r[4];S.aps=r[5];S.audit=r[6];S.ctl=r[7][0]||null;S.offerings=r[8];S.orders=r[9];S.fin=r[10];S.props=r[11];
-  if(r[12][0])S.ws={...r[12][0],role:S.ws.role};
+  S.ws={...r[12][0],role:S.ws.role};
+  return true;
  }
- async function refresh(){await load();render()}
+ async function refresh(){if(await load())await render()}
 
  // ---------- boot
  async function boot(){
   try{
+   [insights,venture,market]=await Promise.all([import('./workspace-insights.js'),import('./entrepreneurship.js'),import('./opportunity-marketplace.js')]);requests=insights.latestRequest();
    S.user=await auth.user();
    if(!S.user){location.replace(BASE+'login/'+location.search);return}
    const [defs,cat,caps,dist,mem,adm,apps]=await Promise.all([db.select('nrs_service_definitions','select=*'),db.select('nrs_catalog_items','select=*&order=sort.asc'),
@@ -74,11 +80,12 @@
     const wss=await db.select('nrs_workspaces','id=in.('+mem.map(m=>m.workspace_id).join(',')+')&select=*&order=created_at.asc');
     S.workspaces=wss.map(w=>({...w,role:(mem.find(m=>m.workspace_id===w.id)||{}).role}));
     S.ws=S.workspaces.find(w=>w.id===save('nrs_ws'))||S.workspaces[0];
-    await load();
+    if(S.ws)await load();
    }
    if(!S.ws||!S.inst.length||!S.obj.length||!S.profile){
     if(new URLSearchParams(location.search).get('apply')==='partner'&&!S.ws)return partnerOnly();
-    return launch();
+    if(S.ws||new URLSearchParams(location.search).has('type'))return launch();
+    return welcomeMarket();
    }
    window.addEventListener('hashchange',render);render();
    if(S.runs.some(r=>['queued','running'].includes(r.state))||S.orders.some(o=>['requested','producing'].includes(o.status)))poll();
@@ -87,15 +94,16 @@
  }
 
  // ---------- launch wizard: model → identity → market & objective → offerings → limits → authority → plan
- function launch(){
+ function launch(entry={}){
   const q=new URLSearchParams(location.search);
   const p=S.profile||{};const o=S.obj[0]||{};
-  const f={type:(q.get('type')&&S.defs.some(d=>d.id===q.get('type')&&d.availability==='staging_pilot'))?q.get('type'):'digital-agency',
+  const requested=entry.model||q.get('type');
+  const f={type:(requested&&S.defs.some(d=>d.id===requested&&d.availability==='staging_pilot'))?requested:'digital-agency',
    brand:p.brand_name||(S.ws?S.ws.name:''),tagline:p.tagline||'',description:p.description||'',website:p.website||'',email:p.contact_email||S.user.email||'',
    industry:'dentists',city:'',state:'NC',radius:10,metric:'paying_clients',target:3,deadline:'',
    pitch:o.offer||'We help local businesses fix the website problems that cost them customers, starting with a free audit.',
-   offer:new Set(['website-audit']),prices:{},budget:0,restrictions:'',mode:'supervised'};
-  let step=0;const steps=['Business model','Identity','Market & objective','Offerings','Limits','Authority','Launch plan'];
+   offer:new Set([entry.itemId||'website-audit'].filter(id=>S.catalog.some(c=>c.id===id&&c.open===true))),prices:{},budget:0,restrictions:'',mode:'supervised'};
+  let step=entry.model==='digital-agency'&&!S.ws?1:0;const steps=['Business model','Identity','Market & objective','Offerings','Limits','Authority','Launch plan'];
   const wrap=h('div',{class:'onb'});root.replaceChildren(wrap);
   const inp=(k,a={})=>{const el=h(a.tag||'input',{...a,tag:null});el.value=f[k]??'';el.addEventListener('input',()=>{f[k]=el.type==='number'?Number(el.value):el.value});return el};
   const sel=(k,opts)=>{const el=h('select',{},...Object.entries(opts).map(([v,t])=>h('option',{value:v,selected:String(f[k])===v},t)));el.addEventListener('change',()=>f[k]=el.value);return el};
@@ -152,14 +160,15 @@
       p_budget_cents:Math.round(Number(f.budget||0)*100),p_restrictions:f.restrictions.trim()});
      for(const id of f.offer)await db.rpc('nrs_set_offering',{p_workspace:S.ws.id,p_source:'wholesale',p_item:id,p_retail_cents:f.prices[id]??item(id).retail_cents,p_active:true});
      try{await db.rpc('nrs_generate_proposals',{p_workspace:S.ws.id})}catch{}
-     history.replaceState(null,'',BASE+'app/#overview');location.reload();
+     history.replaceState(null,'',BASE+'app/#'+(entry.after==='marketplace'?'marketplace':'overview'));location.reload();
     }catch(e){next.disabled=false;err.className='form-status error';err.textContent=errMsg(e)}
    });
-   wrap.replaceChildren(h('div',{class:'onb-head'},h('span',{class:'eyebrow eyebrow-dark'},'LAUNCH · STEP '+(step+1)+' OF '+steps.length),
+   wrap.replaceChildren(h('div',{class:'onb-head'},!S.ws&&step===0?h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:welcomeMarket},'Explore opportunities first'):null,h('span',{class:'eyebrow eyebrow-dark'},'LAUNCH · STEP '+(step+1)+' OF '+steps.length),
     h('ol',{class:'onb-steps'},...steps.map((s,i)=>h('li',{class:i===step?'on':i<step?'done':''},s)))),b,h('div',{class:'onb-actions'},back,next),err);
    const first=b.querySelector('input:not([disabled]),select,textarea');if(first)first.focus();
   }
   function check(){
+   if(!S.defs.some(d=>d.id===f.type&&d.availability==='staging_pilot'))return 'No supported pilot business model is available.';
    if(step===1){if(f.brand.trim().length<2)return 'Enter your business name.';if(f.email&&!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(f.email))return 'Enter a valid contact email.'}
    if(step===2){if(f.city.trim().length<2)return 'Enter a city.';if(!/^[A-Za-z]{2}$/.test(String(f.state).trim()))return 'Use a 2-letter state code.';if(!(f.radius>=1&&f.radius<=40))return 'Radius must be 1–40 km.';
     if(!(f.target>=1))return 'Target must be at least 1.';if(f.pitch.trim().length<10)return 'Write your pitch (10+ characters).';if(f.deadline&&new Date(f.deadline)<new Date(new Date().toDateString()))return 'Deadline is in the past.'}
@@ -170,24 +179,34 @@
  function partnerOnly(){root.replaceChildren(h('div',{class:'onb'},network(true)))}
 
  // ---------- background work
- let polling=null;
- function poll(){if(polling)return;polling=setInterval(async()=>{try{await refresh();
-  if(!S.runs.some(r=>['queued','running'].includes(r.state))&&!S.orders.some(o=>['requested','producing'].includes(o.status))){clearInterval(polling);polling=null}}catch{}},4000)}
+ let polling=null,pollBusy=false;
+ function poll(){if(polling)return;polling=setInterval(async()=>{
+  if(pollBusy||S.busy.size)return;
+  pollBusy=true;
+  try{if(!await load())return;
+   const page=(location.hash.slice(1)||'overview').split('/')[0];
+   // Only update read-only views automatically. Never discard unsaved edits.
+   if(['overview','workforce'].includes(page))await render();
+   if(!S.runs.some(r=>['queued','running'].includes(r.state))&&!S.orders.some(o=>['requested','producing'].includes(o.status))){clearInterval(polling);polling=null;if(!['overview','workforce'].includes(page))toast('Background work updated. Refresh this section to see the latest status.','good')}
+  }catch(e){/* The next bounded poll or manual refresh may recover. */}finally{pollBusy=false}
+ },4000)}
  async function research(runId,token){toast('Research department working. Usually 20–60 seconds.');poll();
   const w=await runWorker(runId,token);await refresh();
   if(w.data&&w.data.ok)toast(w.data.summary?`Found ${w.data.summary.kept} businesses, ${w.data.summary.verified} verified websites.`:'No businesses found in that market.','good');
   else toast('Research did not finish: '+((w.data&&(w.data.error||w.data.reason))||'worker unavailable')+'. You can retry.','bad')}
- const startRun=o=>guard('run'+o.id,async()=>{const r=await db.rpc('nrs_request_run',{p_objective:o.id,p_idempotency_key:newKey()});await refresh();await research(r.run_id,r.claim_token)});
- const retryRun=r=>guard('retry'+r.id,async()=>{const x=await db.rpc('nrs_retry_run',{p_run:r.id});await refresh();await research(x.run_id,x.claim_token)});
+ const startRun=o=>guard('run'+o.id,async()=>{if(blocked()||!S.obj.some(x=>x.id===o.id&&x.status==='active'&&S.inst.some(i=>i.id===x.instance_id&&i.status==='active')))throw new Error('Research is not authorized for this objective.');const r=await db.rpc('nrs_request_run',{p_objective:o.id,p_idempotency_key:newKey()});await refresh();await research(r.run_id,r.claim_token)});
+ const retryRun=r=>guard('retry'+r.id,async()=>{if(blocked())throw new Error('Execution is paused or unavailable.');const x=await db.rpc('nrs_retry_run',{p_run:r.id});await refresh();await research(x.run_id,x.claim_token)});
  async function produce(orderId){toast('Production department auditing the website…');poll();
   const r=await runAudit(orderId);await refresh();
   if(r.data&&r.data.ok){toast('Audit delivered. Score '+r.data.score+'/100.','good');location.hash='report/'+orderId}
   else toast('Audit did not finish: '+String((r.data&&(r.data.error||r.data.reason))||'worker unavailable').replace(/_/g,' ')+'. You can retry.','bad')}
  const orderAudit=(opp,url,client)=>guard('audit'+(opp||url),async()=>{
+  if(blocked()||!S.catalog.some(c=>c.id==='website-audit'&&c.open===true))throw new Error('Audit production is not available.');
+  if(opp&&!S.opps.some(o=>o.id===opp&&o.status!=='rejected'&&o.website))throw new Error('This prospect is not eligible for an audit.');
   const off=S.offerings.find(x=>x.item_id==='website-audit'&&x.active);
   const id=await db.rpc('nrs_create_order',{p_workspace:S.ws.id,p_item:'website-audit',p_opportunity:opp||null,p_url:url||null,p_client_name:client||null,p_retail_cents:off?off.retail_cents:null});
   await refresh();await produce(id)});
- const retryOrder=o=>guard('ro'+o.id,async()=>{if(o.status!=='requested')await db.rpc('nrs_retry_order',{p_order:o.id});await refresh();await produce(o.id)});
+ const retryOrder=o=>guard('ro'+o.id,async()=>{if(blocked())throw new Error('Execution is paused or unavailable.');if(o.status!=='requested')await db.rpc('nrs_retry_order',{p_order:o.id});await refresh();await produce(o.id)});
 
  // ---------- journey
  function journey(){
@@ -204,15 +223,14 @@
  function banner(){const out=[];
   if(S.ctl&&!S.ctl.global_execution_enabled)out.push(h('div',{class:'alert bad'},'Platform-wide emergency stop is on. No work can run. ',S.ctl.reason||''));
   if(S.ws.paused)out.push(h('div',{class:'alert warn'},'This business is paused. Resume it in Settings.'));return out}
- const blocked=()=>!manager()||S.ws.paused||(S.ctl&&!S.ctl.global_execution_enabled);
- function totals(){const t={revenue:0,refund:0,expense:0,wholesale_cost:0,commission_income:0};for(const e of S.fin)t[e.kind]+=e.amount_cents;
-  t.gross=t.revenue+t.commission_income-t.refund-t.wholesale_cost;t.net=t.gross-t.expense;return t}
+ const blocked=()=>!manager()||S.ws.paused||S.ctl?.global_execution_enabled!==true;
+ function totals(){return insights.summarizeLedger(S.fin,S.ws.id).combined}
  function objectiveCard(o){
   const runs=S.runs.filter(r=>r.objective_id===o.id),last=runs[0],active=runs.some(r=>['queued','running'].includes(r.state));
   return h('article',{class:'obj'},h('div',{class:'obj-head'},h('div',{},h('h3',{},o.title),h('p',{class:'muted'},`${INDUSTRIES[o.icp.industry]||o.icp.industry} · ${o.icp.city}, ${o.icp.state} · ${o.icp.radius_km} km`)),sp(o.status)),
    h('div',{class:'obj-meta'},h('span',{},'Target: ',h('b',{},`${o.target_value} ${(METRICS[o.metric]||o.metric).toLowerCase()}`),o.deadline?' by '+o.deadline:'')),
    h('p',{class:'obj-offer'},'Pitch: ',o.offer),o.restrictions?h('p',{class:'muted small'},'Never: '+o.restrictions):null,
-   h('div',{class:'obj-foot'},h('button',{class:'btn btn-primary btn-sm',disabled:active||blocked(),onclick:()=>startRun(o)},active?'Research running…':'Run research'),
+   h('div',{class:'obj-foot'},h('button',{class:'btn btn-primary btn-sm',disabled:active||blocked()||o.status!=='active'||!S.inst.some(i=>i.id===o.instance_id&&i.status==='active'),onclick:()=>startRun(o)},active?'Research running…':'Run research'),
     last?h('span',{class:'muted'},'Last run ',sp(last.state),' ',fmt(last.created_at)):h('span',{class:'muted'},'Not run yet')))}
  function proposalCard(p){
   const est=p.est_units&&p.est_retail_cents!=null?h('p',{class:'small'},'Illustrative estimate, not revenue: ',p.est_units+' × ('+usd(p.est_retail_cents)+' retail − '+usd(p.est_wholesale_cents||0)+' wholesale) = ',h('b',{},usd(p.est_units*((p.est_retail_cents||0)-(p.est_wholesale_cents||0))))):null;
@@ -222,13 +240,17 @@
    p.status==='proposed'&&manager()?h('div',{class:'obj-foot'},h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('p'+p.id,async()=>{await db.rpc('nrs_decide_proposal',{p_proposal:p.id,p_decision:'accepted'});await refresh();toast('Accepted.','good')})},'Accept'),
     h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>guard('p'+p.id,async()=>{await db.rpc('nrs_decide_proposal',{p_proposal:p.id,p_decision:'dismissed'});await refresh()})},'Dismiss')):null)}
  function overview(){
-  const j=journey(),t=totals();
+  const j=journey(),q=insights.workspaceInsights(S),t=q.finance.combined;
   const k=(n,l)=>h('div',{class:'kpi'},h('strong',{},String(n)),h('span',{},l));
   const open=S.props.filter(p=>p.status==='proposed'),act=S.obj.filter(o=>o.status==='active');
   return [head(brand(),(def()?def().name:'')+(S.profile&&S.profile.tagline?' · '+S.profile.tagline:'')),...banner(),
    card('Your business journey',j.el,j.nextI>=0?h('p',{class:'muted'},'Next: ',h('b',{},NEXT[j.nextI]||'')):h('p',{class:'muted'},'Every step has been completed at least once. Keep improving from evidence.')),
+   card('Discover and pursue',h('p',{class:'muted'},'Find a starting opportunity, choose an offering and pursue your next measurable commercial step.'),h('div',{class:'row-actions venture-actions'},h('a',{class:'btn btn-primary btn-sm',href:'#marketplace'},'Explore opportunities'),h('a',{class:'btn btn-outline-dark btn-sm',href:'#offer-studio'},'Build an offer'),h('a',{class:'btn btn-outline-dark btn-sm',href:'#acquisition'},'Customer acquisition'))),
+   card('Action center',h('p',{class:'muted'},'Prioritized next steps based on your current workspace records. Nothing is executed automatically.'),h('div',{class:'stack'},...q.actions.slice(0,6).map(a=>h('div',{class:'svc-row'},h('div',{},h('h3',{},a.title),h('p',{class:'muted'},a.detail)),h('a',{class:'btn btn-outline-dark btn-sm',href:a.href},a.label))))),
    h('div',{class:'kpis'},k(S.opps.length,'Prospects discovered'),k(S.opps.filter(o=>o.website_verified).length,'Websites verified'),k(S.orders.filter(o=>o.status==='delivered').length,'Orders delivered'),
-    k(S.aps.filter(a=>a.status==='pending').length,'Awaiting approval'),h('div',{class:'kpi'},h('strong',{class:'money'},usd(t.revenue)),h('span',{},'Revenue reported'))),
+    k(S.aps.filter(a=>a.status==='pending').length,'Awaiting approval'),h('div',{class:'kpi'},h('strong',{class:'money'},usd(t.revenue)),h('span',{},'Revenue recorded'))),
+   q.samples.length?h('p',{class:'muted small'},'Dashboard counts use loaded records; the '+q.samples.join(', ')+' view may be limited.'):null,
+   card('Financial evidence',h('div',{class:'kpis'},k(usd(q.finance.reported.revenue+q.finance.reported.commission_income),'Self-reported income'),k(usd(q.finance.verified.revenue+q.finance.verified.commission_income),'Verified income'),k(q.counts.readyOffers,'Available selected offerings')),h('p',{class:'muted small'},'Income here is recorded gross revenue and commission income, not profit or a payout.')),
    card('Active objectives',act.length?h('div',{class:'stack'},...act.map(objectiveCard)):empty('No active objectives.')),
    card('Open proposals',open.length?h('div',{class:'stack'},...open.slice(0,3).map(proposalCard)):empty('No open proposals. Generate them in Intelligence.'))]}
  function objectiveForm(){
@@ -273,7 +295,7 @@
     h('td',{},'$',pr),spread,
     h('td',{},manager()?(off&&off.active?h('span',{class:'row-actions'},h('button',{class:'linklike',onclick:()=>set(true)},'Save price'),h('button',{class:'linklike',onclick:()=>set(false)},'Remove'))
      :h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>set(true)},'Add')):(off&&off.active?pill('Offered','st-live'):null)))});
-  return [head('Catalog & offerings','What your business sells. Production is purchased per order; during the pilot, open items are produced free.'),
+  return [head('Catalog & offerings','What your business sells. Production is purchased per order; during the pilot, open items are produced free.',h('a',{class:'btn btn-outline-dark btn-sm',href:'#offer-studio'},'Build an offer')),
    card('Wholesale production catalog',h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Product or service','Production','Wholesale','Your price','Spread per sale',''].map(t=>h('th',{},t)))),h('tbody',{},...rows))),
     h('p',{class:'muted small'},'Spread = your price minus wholesale, before payment processing and your own costs. It is arithmetic, not a forecast.')),
    card('Distribution offers',S.dist.length?h('div',{class:'stack'},...S.dist.map(d=>h('div',{class:'svc-row'},h('div',{},h('h3',{},d.product_name+' · '+d.partner_name),h('p',{class:'muted'},d.description),h('p',{class:'small'},d.price_description+' · '+d.commission_description)))))
@@ -283,7 +305,7 @@
   return h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Started','Objective','State','Attempts','Result',''].map(t=>h('th',{},t)))),
    h('tbody',{},...list.map(r=>{const o=S.obj.find(x=>x.id===r.objective_id),sm=r.summary||{};
     const res=r.state==='succeeded'?`${sm.kept??0} kept of ${sm.found??0} · ${sm.verified??0}/${sm.websites_checked??0} sites verified`:(r.error||'');
-    const can=manager()&&['failed','queued'].includes(r.state)&&r.attempts<r.max_attempts;
+    const can=!blocked()&&['failed','queued'].includes(r.state)&&r.attempts<r.max_attempts;
     return h('tr',{},h('td',{},fmt(r.created_at)),h('td',{},o?o.title:'—'),h('td',{},sp(r.state)),h('td',{},`${r.attempts}/${r.max_attempts}`),h('td',{class:'wrapcell'},res),
      h('td',{},can?h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>retryRun(r)},'Retry'):h('a',{href:'#activity/'+r.id},'Evidence')))}))))}
  function workforce(){
@@ -293,6 +315,7 @@
    :h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('i',async()=>{await db.rpc('nrs_set_instance_status',{p_instance:inst.id,p_status:'active',p_reason:'Resumed from workspace'});await refresh()})},'Resume workforce')):null;
   const type=D?D.id:'';
   return [head('AI workforce','Eight departments working toward your objectives. Each capability shows its real status.'),...banner(),
+   card('Persistent review missions',h('p',{class:'muted'},'Schedule bounded, server-side sales, fulfillment, finance and intelligence reviews. Runs can continue when your browser is closed.'),h('a',{class:'btn btn-outline-dark btn-sm',href:'#review-workforce'},'Manage recurring missions')),
    card('Activation',inst?h('p',{},'Model: ',h('b',{},D?D.name:inst.service_id),' · ',sp(inst.status),' · mode: ',h('b',{},inst.automation_mode),' · v',String(inst.service_version)):empty('Not activated.'),ctrl),
    h('div',{class:'dept-grid'},...DEPTS.map(dep=>{const cs=S.caps.filter(c=>c.department===dep&&(!c.business_types.length||c.business_types.includes(type)));
     return h('div',{class:'dept'},h('div',{class:'svc-top'},h('h3',{},dep)),h('ul',{},...(cs.length?cs.map(c=>h('li',{},h('span',{},c.name),pill(MAT[c.maturity][0],MAT[c.maturity][1]))):[h('li',{class:'muted'},'No capabilities for this model yet')])))})),
@@ -300,7 +323,7 @@
  function opportunities(){
   const cn=h('input',{placeholder:'Client business name',maxlength:200,'aria-label':'Client business name'}),cu=h('input',{placeholder:'clientsite.com',maxlength:300,'aria-label':'Client website'});
   const auditOf=id=>S.orders.find(o=>o.opportunity_id===id&&o.item_id==='website-audit');
-  return [head('Opportunities','Real businesses from public records, scored on verified signals.'),...banner(),
+  return [head('Opportunities','Real businesses from public records, scored on verified signals.',h('a',{class:'btn btn-outline-dark btn-sm',href:'#acquisition'},'Acquisition workbench')),...banner(),
    card('Audit any website',h('p',{class:'muted'},'For a client or prospect you found yourself. The report is produced under your brand.'),
     h('div',{class:'row'},cn,cu,h('button',{class:'btn btn-primary btn-sm',disabled:blocked(),onclick:()=>{if(cn.value.trim().length<1||cu.value.trim().length<4){toast('Enter a name and website.','bad');return}orderAudit(null,cu.value.trim(),cn.value.trim())}},'Audit website'))),
    card('Discovered businesses',S.opps.length?h('div',{class:'table-wrap'},h('table',{class:'opps'},h('thead',{},h('tr',{},...['Business','Score','Website','Phone','Status',''].map(t=>h('th',{},t)))),
@@ -308,7 +331,7 @@
      const site=o.website?h('a',{href:/^https?:/i.test(o.website)?o.website:'https://'+o.website,target:'_blank',rel:'noopener noreferrer nofollow'},o.website.replace(/^https?:\/\//,'').slice(0,40)):h('span',{class:'muted'},'none listed');
      const why=h('details',{},h('summary',{},'Why'),h('ul',{},...(o.score_reasons||[]).map(r=>h('li',{},r))),h('a',{href:'https://www.openstreetmap.org/'+o.source_ref,target:'_blank',rel:'noopener noreferrer'},'Source record ↗'));
      const act=h('span',{class:'row-actions'},
-      a?(a.status==='delivered'?h('a',{href:'#report/'+a.id},'Audit report'):sp(a.status)):(o.website&&manager()?h('button',{class:'btn btn-outline-dark btn-sm',disabled:blocked(),onclick:()=>orderAudit(o.id)},'Audit site'):null),
+      a?(a.status==='delivered'?h('a',{href:'#report/'+a.id},'Audit report'):sp(a.status)):(o.website&&manager()&&o.status!=='rejected'?h('button',{class:'btn btn-outline-dark btn-sm',disabled:blocked(),onclick:()=>orderAudit(o.id)},'Audit site'):null),
       manager()&&o.status==='new'?h('button',{class:'linklike',onclick:()=>guard('q'+o.id,async()=>{await db.rpc('nrs_set_opportunity_status',{p_opportunity:o.id,p_status:'qualified'});await refresh()})},'Qualify'):null,
       manager()&&['new','qualified'].includes(o.status)?h('button',{class:'linklike',onclick:()=>guard('q'+o.id,async()=>{await db.rpc('nrs_set_opportunity_status',{p_opportunity:o.id,p_status:'rejected'});await refresh()})},'Reject'):null);
      return h('tr',{},h('td',{},h('strong',{},o.name),h('div',{class:'muted small'},o.address||'')),h('td',{},h('span',{class:'score'},String(o.score))),
@@ -325,7 +348,7 @@
      h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('ap'+a.id,async()=>{await db.rpc('nrs_decide_approval',{p_approval:a.id,p_decision:'approved',p_note:note.value});await refresh();toast('Approved and recorded. Nothing was sent; send it yourself.','good')})},'Approve'),
      h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>guard('ap'+a.id,async()=>{await db.rpc('nrs_decide_approval',{p_approval:a.id,p_decision:'rejected',p_note:note.value});await refresh()})},'Reject'),copy)
     :h('div',{class:'obj-foot'},h('span',{class:'muted'},a.decided_at?'Decided '+fmt(a.decided_at)+(a.note?' · '+a.note:''):''),copy))};
-  return [head('Sales pipeline','Outreach drafts from the Sales department. Approval records your decision; email sending is not connected yet.'),
+  return [head('Sales pipeline','Outreach drafts from the Sales department. Approval records your decision; email sending is not connected yet.',h('a',{class:'btn btn-outline-dark btn-sm',href:'#acquisition'},'Acquisition workbench')),
    card('Waiting for your approval',pend.length?h('div',{class:'stack'},...pend.map(one)):empty('Nothing waiting. Drafts appear after research runs and audits.')),
    card('Decided',done.length?h('div',{class:'stack'},...done.map(one)):empty('No decisions yet.'))]}
  function orders(){
@@ -361,14 +384,15 @@
     (R.recommendations||[]).length?h('div',{},h('h2',{class:'mt'},'Recommended next steps'),h('ul',{},...R.recommendations.map(r=>h('li',{},h('b',{},item(r.item).name+' ('+offer(r.item)+')'),' — ',r.reason)))):null,
     h('div',{class:'report-foot'},R.method||'',' Facts: HTTP '+((R.facts&&R.facts.status)??'—')+', response '+((R.facts&&R.facts.response_ms)??'—')+' ms',d.content_sha256?', page fingerprint '+d.content_sha256.slice(0,16)+'…':'','.'))]}
  function performance(){
-  const t=totals();
+  const ledger=insights.summarizeLedger(S.fin,S.ws.id),t=ledger.combined;
   const kind=h('select',{'aria-label':'Entry type'},...[['revenue','Revenue'],['refund','Refund'],['expense','Expense'],['wholesale_cost','Wholesale cost'],['commission_income','Commission income']].map(([a,b])=>h('option',{value:a},b)));
   const amt=h('input',{type:'number',min:0,step:'0.01',placeholder:'Amount ($)','aria-label':'Amount'}),dt=h('input',{type:'date','aria-label':'Date'}),memo=h('input',{maxlength:300,placeholder:'Memo','aria-label':'Memo'});dt.value=new Date().toISOString().slice(0,10);
   const k=(l,v,neg)=>h('div',{class:'kpi'},h('strong',{class:'money'+(neg&&v<0?' neg':'')},usd(v)),h('span',{},l));
   const paidSales=new Set(S.fin.filter(e=>e.kind==='revenue'&&e.amount_cents>0).map(e=>e.order_id||e.id)).size;
   return [head('Performance','Amounts are reported by you until a payment processor verifies them.'),
+   card('Financial evidence',h('div',{class:'kpis'},k('Self-reported gross income',ledger.reported.revenue+ledger.reported.commission_income),k('Verified gross income',ledger.verified.revenue+ledger.verified.commission_income)),h('p',{class:'muted small'},'The combined ledger includes both categories; self-reported amounts are not independently verified.'),ledger.mayBeTruncated?h('p',{class:'muted'},'Only the latest 500 ledger entries are loaded. Totals below are for the displayed sample, not lifetime totals.'):null),
    h('div',{class:'kpis'},k('Revenue',t.revenue+t.commission_income),k('Refunds',t.refund),k('Wholesale cost',t.wholesale_cost),k('Gross profit',t.gross,true),k('Expenses',t.expense),k('Net',t.net,true)),
-   card('Commercial outcomes',h('div',{class:'kpis'},...[[S.opps.length,'Prospects'],[S.aps.filter(a=>a.status==='approved').length,'Outreach approved'],[S.orders.filter(o=>o.status==='delivered').length,'Orders delivered'],[paidSales,'Paid sales']]
+   card('Commercial outcomes',h('div',{class:'kpis'},...[[S.opps.length,'Prospects'],[S.aps.filter(a=>a.status==='approved').length,'Outreach approved'],[S.orders.filter(o=>o.status==='delivered').length,'Orders delivered'],[paidSales,'Recorded sales']]
     .map(([n,l])=>h('div',{class:'kpi'},h('strong',{},String(n)),h('span',{},l))))),
    manager()?card('Record an entry',h('div',{class:'row'},kind,amt,dt,memo,h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('fin',async()=>{
     const c=Math.round(Number(amt.value||0)*100);if(!amt.value||!(c>=0))throw new Error('Enter an amount.');
@@ -421,7 +445,189 @@
   return [head('Settings'),card('Business',h('p',{},h('b',{},brand()),' · your role: ',S.ws.role||''),sel,h('p',{class:'muted'},'Pausing cancels queued work immediately; running work stops at its next checkpoint.'),S.ws.role==='owner'?pb:null),
    card('Account',h('p',{},'Signed in as ',h('b',{},S.user.email||'')),h('div',{class:'row'},pw,h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>guard('pw',async()=>{if(pw.value.length<10)throw new Error('Use at least 10 characters.');await auth.updatePassword(pw.value);pw.value='';toast('Password updated.','good')})},'Change password')),
     h('p',{},h('button',{class:'btn btn-outline-dark btn-sm',onclick:async()=>{await auth.signOut();location.replace(BASE+'login/')}},'Log out')),S.admin?h('p',{},h('a',{href:BASE+'admin/'},'Open the platform control center →')):null)]}
- const VIEWS={overview,identity,offerings,workforce,opportunities,pipeline,orders,performance,intelligence,network:()=>network(false),membership,settings,
+ // ---------- entrepreneurship: the same workspace, catalog and permissions
+ function offerStudio(){
+  const key=venture.draftKey(S.user.id,S.ws.id);
+  const active=S.offerings.filter(o=>o.source==='wholesale'&&o.active&&S.catalog.some(c=>c.id===o.item_id));
+  const suggested=(ids,billing)=>S.catalog.filter(c=>ids.includes(c.id)&&c.billing===billing).reduce((n,c)=>n+(active.find(o=>o.item_id===c.id)?.retail_cents??c.retail_cents),0);
+  let raw=null;try{raw=JSON.parse(localStorage.getItem(key)||'null')}catch{}
+  let f=venture.normalizeDraft(raw||{title:'',selection:active.map(o=>o.item_id),oneTime:(suggested(active.map(o=>o.item_id),'one_time')/100).toFixed(2),monthly:(suggested(active.map(o=>o.item_id),'monthly')/100).toFixed(2)},S.catalog);
+  const output=h('div',{class:'stack','aria-live':'polite'}),notice=h('p',{class:'muted small',role:'status'},raw?'Saved browser draft loaded.':'Drafts are not orders or invoices.');
+  const inp=(k,label)=>{const el=h('input',{'aria-label':label,type:'text',inputmode:'decimal',maxlength:12});el.value=f[k];el.addEventListener('input',()=>{f[k]=el.value;update()});return el};
+  const name=h('input',{'aria-label':'Package name',maxlength:100,placeholder:'e.g. Local business growth package'});name.value=f.title;name.addEventListener('input',()=>{f.title=name.value;notice.textContent='Unsaved draft.'});
+  const one=inp('oneTime','One-time customer price'),monthly=inp('monthly','Monthly customer price'),otherOne=inp('otherOneTime','Other one-time costs'),otherMonth=inp('otherMonthly','Other monthly costs');
+  const toCents=(v)=>venture.parseMoney(v);
+  const current=()=>venture.planOffer(S.catalog,f.selection,{one_time:toCents(f.oneTime),monthly:toCents(f.monthly)},{otherOneTime:toCents(f.otherOneTime),otherMonthly:toCents(f.otherMonthly)});
+  const copy=h('button',{class:'btn btn-outline-dark btn-sm',type:'button',disabled:true,onclick:async()=>{try{const text=venture.offerDraftText({brand:brand(),title:name.value,plan:current()});await navigator.clipboard.writeText(text);toast('Internal offer draft copied.','good')}catch(e){toast(errMsg(e),'bad')}}},'Copy internal draft');
+  const breakdown=(label,p)=>p.items?h('section',{class:'obj'},h('h3',{},label),h('div',{class:'kpis'},...[['Customer price',p.retail],['Proposed wholesale',p.wholesale],['Processing estimate',p.processing],['Other direct costs',p.other],['Modeled contribution',p.contribution]].map(([t,v])=>h('div',{class:'kpi'},h('strong',{class:'money'+(v<0?' neg':'')},usd(v)),h('span',{},t)))),h('p',{class:'muted small'},'Modeled contribution margin: '+(p.marginBps===null?'not applicable':(p.marginBps/100).toFixed(1)+'%'))):null;
+  function update(){
+   notice.textContent='Unsaved draft.';
+   try{
+    const p=current();copy.disabled=false;
+    output.replaceChildren(...[p.allItemsOpen?h('p',{class:'alert warn'},'All selected items are open in the pilot. Bundle checkout is not available.'):h('p',{class:'alert warn'},p.unavailable.length+' selected item(s) are not open for fulfillment. This package is for planning only.'),!p.positiveContribution?h('p',{class:'alert bad'},'At least one billing period has nonpositive modeled contribution. Review pricing and costs.'):null,breakdown('One-time economics',p.oneTime),breakdown('Monthly economics',p.monthly)].filter(Boolean));
+   }catch(e){copy.disabled=true;output.replaceChildren(empty(errMsg(e)))}
+  }
+  function syncPeriod(billing){
+   if(!f.selection.some(id=>S.catalog.some(c=>c.id===id&&c.billing===billing))){
+    const a=billing==='monthly'?'monthly':'oneTime',b=billing==='monthly'?'otherMonthly':'otherOneTime';
+    f[a]='0';f[b]='0';(billing==='monthly'?monthly:one).value='0';(billing==='monthly'?otherMonth:otherOne).value='0';
+   }
+  }
+  const choices=h('div',{class:'stack'},...S.catalog.map(c=>h('label',{class:'onb-svc'},h('input',{type:'checkbox',checked:f.selection.includes(c.id),'aria-label':'Select '+c.name,onchange:e=>{if(e.target.checked)f.selection=[...new Set([...f.selection,c.id])];else f.selection=f.selection.filter(id=>id!==c.id);syncPeriod(c.billing);update()}}),h('div',{class:'grow'},h('strong',{},c.name),' ',c.open?pill('Open (pilot)','st-live'):pill('Not open','st-plan'),h('p',{class:'small'},usd(c.wholesale_cents)+(c.billing==='monthly'?'/mo':'')+' proposed wholesale · '+usd(c.retail_cents)+' suggested retail')))));
+  const useSuggested=h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>{f.oneTime=(suggested(f.selection,'one_time')/100).toFixed(2);f.monthly=(suggested(f.selection,'monthly')/100).toFixed(2);one.value=f.oneTime;monthly.value=f.monthly;update()}},'Use suggested prices');
+  const saveDraft=h('button',{class:'btn btn-primary btn-sm',onclick:()=>{try{current();if(!name.value.trim())throw new Error('Enter a package name.');f.title=name.value.trim();localStorage.setItem(key,JSON.stringify(f));notice.textContent='Draft saved on this browser for this account and business.';toast('Draft saved locally.','good')}catch(e){toast(errMsg(e),'bad')}}},'Save draft on this device');
+  const clear=h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>{try{localStorage.removeItem(key);render();toast('Saved draft cleared.','good')}catch(e){toast(errMsg(e),'bad')}}},'Clear saved draft');
+  update();if(raw)notice.textContent='Saved browser draft loaded.';
+  return [head('Offer studio','Create your own service packages from the wholesale catalog. Model economics before offering anything to a customer.',h('a',{class:'btn btn-outline-dark btn-sm',href:'#offerings'},'Manage individual offerings')),
+   card('Package draft',field('Package name',name),h('p',{class:'muted small'},'Select planned or pilot items. Planned services are not sellable today.'),choices),
+   card('Pricing and cost assumptions',h('div',{class:'grid2'},field('One-time customer price ($)',one),field('Monthly customer price ($)',monthly),field('Other one-time direct costs ($)',otherOne),field('Other monthly direct costs ($)',otherMonth)),useSuggested,h('p',{class:'muted small'},'Planning assumption: 2.9% plus $0.30 per nonzero billing period, one charge each. Not an activated payment fee. Enter your own acquisition, support and refund reserves as other direct costs.'),output),
+   card('Save your work',h('p',{class:'muted'},'One private draft is saved on this browser, not shared or synced. No customer data is required. Individual offerings can be saved in Catalog & offerings; bundles cannot be ordered.'),h('div',{class:'row-actions'},saveDraft,copy,clear),notice)];
+ }
+ function acquisition(focusId){
+  const board=venture.acquisitionBoard(S),labels={discovered:'Discovered',qualified:'Qualified',review_draft:'Draft to review',outreach_approved:'Outreach approved',production:'Order in progress',delivered:'Delivered',payment_reported:'Payment needs reconciliation',payment_verified:'Verified net payment',rejected:'Rejected'};
+  const filter=h('select',{'aria-label':'Acquisition stage'},h('option',{value:'all'},'All stages'),...venture.ACQUISITION_STAGES.map(x=>h('option',{value:x},labels[x])));
+  const search=h('input',{type:'search',placeholder:'Find a business',maxlength:200,'aria-label':'Search prospects'}),table=h('div',{class:'table-wrap'}),count=h('p',{class:'muted small',role:'status'});
+  if(focusId){const match=board.rows.find(r=>r.id===focusId);if(match)search.value=match.name;else focusId=null;}
+  let max=60;
+  const draw=()=>{
+   const rows=venture.searchAcquisition(board,search.value,filter.value).filter(r=>!focusId||r.id===focusId);
+   const shown=rows.slice(0,max);
+   count.textContent=shown.length+' of '+rows.length+' matching prospects';
+   if(!rows.length){table.replaceChildren(empty('No matching prospects. Run research or review another stage.'));return}
+   table.replaceChildren(h('table',{class:'opps'},h('thead',{},h('tr',{},...['Business','Evidence score','Stage','Next action',''].map(t=>h('th',{},t)))),h('tbody',{},...shown.map(r=>{
+    const decision=r.status==='new'&&manager()?h('button',{class:'linklike',onclick:()=>guard('q'+r.id,async()=>{await db.rpc('nrs_set_opportunity_status',{p_opportunity:r.id,p_status:'qualified'});await refresh();toast('Prospect qualified.','good')})},'Qualify'):null;
+    const action=r.stage==='rejected'?h('a',{href:'#opportunities'},'Review records'):r.pending||r.approved&&['outreach_approved','qualified'].includes(r.stage)?h('a',{href:'#pipeline'},'Review outreach'):r.stage==='payment_reported'||r.stage==='payment_verified'?h('a',{href:'#performance'},'Review ledger'):r.orderId?h('a',{href:r.delivered?'#report/'+r.orderId:'#orders'},r.delivered?'Open report':'View orders'):r.website&&!blocked()&&S.catalog.some(c=>c.id==='website-audit'&&c.open===true)?h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>orderAudit(r.id)},'Audit site'):h('a',{href:'#opportunities'},'View prospect evidence');
+    return h('tr',{},h('td',{},h('strong',{},r.name),h('div',{class:'muted small'},r.websiteVerified?'Website evidence linked':'Website not verified')),h('td',{},h('span',{class:'score'},String(r.score))),h('td',{},pill(labels[r.stage],r.stage==='payment_verified'?'st-live':r.stage==='rejected'?'st-plan':'st-dev')),h('td',{class:'wrapcell'},r.next),h('td',{},h('div',{class:'row-actions'},decision,action)));
+   }))),rows.length>shown.length?h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>{max+=60;draw()}},'Show more'):null);
+  };
+  search.addEventListener('input',()=>{focusId=null;max=60;draw()});filter.addEventListener('change',()=>{focusId=null;max=60;draw()});draw();
+  const k=(n,label)=>h('div',{class:'kpi'},h('strong',{},String(n)),h('span',{},label));
+  return [head('Customer acquisition','Work from evidence, not estimated sales. Approval does not send outreach; delivery does not establish payment.',h('a',{class:'btn btn-outline-dark btn-sm',href:'#workforce'},'Research objectives')),...banner(),
+   h('div',{class:'kpis'},k(board.prospects,'Discovered records'),k(board.counts.review_draft,'Drafts to review'),k(board.counts.delivered,'Delivered stage'),k(board.distinctVerifiedPaymentProspects,'Prospects with verified net payment')),
+   card('Acquisition workbench',h('div',{class:'row'},search,filter),count,table),
+   card('Commercial evidence',h('div',{class:'kpis'},k(usd(board.reportedNetCents),'Reported net receipts'),k(usd(board.verifiedNetCents),'Verified net receipts'),k(board.unlinkedOrders,'Orders without a loaded prospect')),h('p',{class:'muted small'},'Totals are based on linked revenue less refunds in the loaded ledger, not profit, bookings or payout amounts. A reported refund requires reconciliation. Records are per prospect, not a deduplicated count of customers. No sending, invoicing or payment occurs here.'),board.mayBePartial?h('p',{class:'alert warn'},'One or more record lists may be incomplete. Review full order and payment records before drawing conclusions.'):null)];
+ }
+ // ---------- commercial opportunity marketplace
+ // This reuses the existing business, catalog and capability records; no marketplace assignments or fabricated buyers.
+ async function refreshMarketRegistry(){
+  const [defs,catalog,caps,dist]=await Promise.all([db.select('nrs_service_definitions','select=*'),db.select('nrs_catalog_items','select=*&order=sort.asc'),db.select('nrs_capabilities','select=*'),db.select('nrs_distribution_offers','select=*')]);
+  S.defs=defs.sort((a,b)=>(a.definition?.letter||'').localeCompare(b.definition?.letter||''));S.catalog=catalog;S.caps=caps;S.dist=dist;
+ }
+ function marketAction(c){
+  const a=c.action;
+  if(!a)return h('p',{class:'muted small'},'Not available to start here.');
+  if(a.kind==='route'){
+   const href=a.href==='#acquisition'&&c.prospectId?a.href+'/'+encodeURIComponent(c.prospectId):a.href;
+   return h('a',{class:'btn btn-outline-dark btn-sm',href},a.label);
+  }
+  if(a.kind==='setup'||a.kind==='resume')return h('button',{class:'btn btn-primary btn-sm',type:'button',onclick:()=>guard('market-setup',async()=>{
+   await refreshMarketRegistry();
+   const fresh=market.marketplace(S).cards.find(x=>x.id===c.id);
+   if(!fresh||fresh.action?.kind!==a.kind)throw new Error('Opportunity availability changed. Refresh and review it again.');
+   launch(a.kind==='setup'?{model:fresh.action.model,itemId:fresh.action.itemId,after:'marketplace'}:{after:'marketplace'});
+  })},a.label);
+  if(a.kind==='activate'){
+   const price=h('input',{type:'text',inputmode:'decimal',maxlength:12,'aria-label':'Proposed retail price for '+c.title});price.value=(c.retail/100).toFixed(2);
+   return h('details',{},h('summary',{class:'linklike'},a.label),h('div',{class:'stack mt'},field('Your proposed retail price ($)',price,'Saves an individual offering. No order, charge, outreach or commitment is created.'),
+    h('button',{class:'btn btn-primary btn-sm',type:'button',onclick:()=>guard('market-activate:'+c.id,async()=>{
+     const workspaceId=S.ws?.id,retail=venture.parseMoney(price.value);
+     await refreshMarketRegistry();
+     if(!workspaceId||!await load()||S.ws?.id!==workspaceId)throw Error('Workspace changed. Refresh and review the offer.');
+     const command=market.selectionCommand(S,c.id,retail);
+     await db.rpc('nrs_set_offering',command);
+     await refresh();toast('Offering selected. Choose an objective and run research when ready.','good');
+    })},'Save offering')));
+  }
+  return null;
+ }
+ function marketCard(c){
+  const status=market.MARKET_STATUSES[c.status];
+  const color=c.status==='pilot'||c.status==='authorized'?'st-live':c.status==='planned'?'st-plan':'st-dev';
+  return h('article',{class:'obj market-card','data-market-card':c.id},
+   h('div',{class:'obj-head'},h('div',{},h('h3',{},c.title),h('p',{class:'muted small'},market.MARKET_CATEGORIES[c.category])),pill(status,color)),
+   h('p',{},c.description),c.active?pill('Selected for your business','st-live'):null,
+   c.retail!=null&&c.wholesale!=null?h('div',{class:'obj-meta'},h('span',{},'Proposed retail: ',h('b',{class:'money'},usd(c.retail)),c.billing==='monthly'?'/mo':''),h('span',{},'Proposed wholesale: ',h('b',{class:'money'},usd(c.wholesale)),c.billing==='monthly'?'/mo':'')):null,
+   c.partner?h('p',{class:'small'},'Partner: ',h('b',{},c.partner),' · ',c.price||'Price to confirm',' · ',c.commission||'Commission to confirm'):null,
+   h('p',{class:'muted small'},c.detail),
+   h('details',{},h('summary',{class:'linklike'},'How to pursue this'),h('ol',{class:'plan'},...c.steps.map(t=>h('li',{},t))),h('p',{class:'muted small'},c.evidence)),
+   h('div',{class:'obj-foot'},marketAction(c)));
+ }
+ function marketView(prelaunch=false){
+  const m=market.marketplace(S);
+  const query=h('input',{type:'search',placeholder:'Search opportunities',maxlength:200,'aria-label':'Search opportunities'});
+  const category=h('select',{'aria-label':'Opportunity category'},h('option',{value:'all'},'All categories'),...Object.entries(market.MARKET_CATEGORIES).map(([id,label])=>h('option',{value:id},label)));
+  const status=h('select',{'aria-label':'Opportunity availability'},h('option',{value:'all'},'All availability'),...Object.entries(market.MARKET_STATUSES).map(([id,label])=>h('option',{value:id},label)));
+  const results=h('div',{class:'stack'}),count=h('p',{class:'muted small',role:'status'});
+  let max=12;
+  const draw=()=>{const cards=market.filterMarket(m,query.value,category.value,status.value);
+   count.textContent=Math.min(cards.length,max)+' of '+cards.length+' opportunities';
+   results.replaceChildren(...cards.slice(0,max).map(marketCard),...(!cards.length?[empty('No matching opportunities. Change your filters.')]:[]),...(cards.length>max?[h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:()=>{max+=12;draw()}},'Show more opportunities')]:[]));
+  };
+  for(const x of [query,category,status])x.addEventListener(x===query?'input':'change',()=>{max=12;draw()});draw();
+  const k=(n,label)=>h('div',{class:'kpi'},h('strong',{},String(n)),h('span',{},label));
+  const start=m.next?h('article',{class:'obj'},h('div',{class:'obj-head'},h('div',{},h('h3',{},m.next.title),h('p',{class:'muted'},m.next.detail)),pill(market.MARKET_STATUSES[m.next.status],m.next.status==='pilot'?'st-live':'st-dev')),h('div',{class:'obj-foot'},marketAction(m.next))):empty('No eligible starting action in the current records. Explore the catalog or review your business setup.');
+  return [head('Opportunity marketplace','Discover a business direction, choose an offering and take the next commercial step.',h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:()=>guard('market-refresh',async()=>{await refreshMarketRegistry();if(prelaunch)welcomeMarket();else await refresh();toast('Opportunity records refreshed.','good')})},'Refresh opportunities')),
+   ...(!prelaunch?banner():[]),
+   card('Start here',start,h('p',{class:'muted small'},'No recruitment requirement, assigned earnings or confirmed buyer. Pilot work requires business setup and explicit authorization.')),
+   h('div',{class:'kpis'},k(m.counts.pilot,'Pilot listings'),k(m.counts.authorized,'Authorized partner listings'),k(m.counts.prospect,'Your prospect records'),k(m.counts.planned,'Planning listings')),
+   card('Explore opportunities',h('div',{class:'row market-filters'},query,category,status),count,results),
+   card('Buyer-funded requests',empty('No buyer request exchange is enabled yet. Public prospect records are not posted buyer demand.'),h('p',{class:'muted small'},'Commission and wholesale prices are proposed or partner-specific; review terms, costs and actual customer intent before proceeding.'),m.mayBePartial?h('p',{class:'alert warn'},'Workspace evidence is a bounded sample; counts may be incomplete.'):null)];
+ }
+ function welcomeMarket(){
+  const shell=h('div',{class:'onb venture-view'},h('div',{class:'onb-head'},h('span',{class:'eyebrow eyebrow-dark'},'YOUR NEXT BUSINESS')),
+   h('div',{class:'onb-body stack'},head('Choose your starting point','Explore first, then set up your business when you find a direction.'),
+    h('div',{class:'stack'},
+     h('article',{class:'obj'},h('h3',{},'Start a business'),h('p',{class:'muted'},'Create an identity, choose an available business model and set a first objective.'),h('button',{class:'btn btn-primary btn-sm',type:'button',onclick:()=>launch({after:'marketplace'})},'Set up my business')),
+     h('article',{class:'obj'},h('h3',{},'Find commercial opportunities'),h('p',{class:'muted'},'Browse the marketplace below before choosing a business model.'),h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:()=>shell.querySelector('[data-market-start]').scrollIntoView({block:'start'})},'Browse opportunities')),
+     h('article',{class:'obj'},h('h3',{},'Grow an existing business'),h('p',{class:'muted'},'Use your existing name and target market in the same business setup. Your account stays independent.'),h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:()=>launch({after:'marketplace'})},'Set up an existing business'))),
+    h('div',{'data-market-start':'',class:'stack'},...marketView(true)),
+    h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:async()=>{await auth.signOut();location.replace(BASE+'login/')}},'Log out')));
+  root.replaceChildren(shell);
+ }
+ // ---------- persistent review workforce (live DB-backed, zero external actions)
+ async function reviewWorkforce(){
+  const workspaceId=S.ws.id;
+  const [missions,receipts]=await Promise.all([db.select('nrs_review_missions','workspace_id=eq.'+workspaceId+'&select=*&order=created_at.desc&limit=12'),db.select('nrs_review_receipts','workspace_id=eq.'+workspaceId+'&select=*&order=observed_at.desc&limit=96')]);
+  if(S.ws.id!==workspaceId)throw Error('Workspace changed');
+  const scopedM=missions.filter(x=>x.workspace_id===workspaceId),scopedR=receipts.filter(x=>x.workspace_id===workspaceId);
+  const kinds={'sales.review':'Sales review','fulfillment.review':'Fulfillment review','finance.review':'Financial review','intelligence.review':'Intelligence review'};
+  const objectives=S.obj.filter(o=>o.workspace_id===workspaceId&&o.status==='active'&&S.inst.some(i=>i.id===o.instance_id&&i.workspace_id===workspaceId&&i.status==='active'));
+  const available=Object.entries(kinds).filter(([id])=>!scopedM.some(m=>m.kind===id));
+  const kind=h('select',{'aria-label':'Review department'},...available.map(([id,name])=>h('option',{value:id},name)));
+  const objective=h('select',{'aria-label':'Review objective'},...objectives.map(o=>h('option',{value:o.id},o.title)));
+  const interval=h('select',{'aria-label':'Review interval'},...[15,30,60,180,360,720,1440].map(n=>h('option',{value:String(n)},n<60?n+' minutes':n/60+' hour'+(n===60?'':'s'))));
+  const max=h('input',{type:'number',min:1,max:24,step:1,'aria-label':'Maximum review runs'});max.value='4';
+  const confirm=h('input',{type:'checkbox','aria-label':'Authorize recurring review'});
+  const create=h('button',{class:'btn btn-primary btn-sm',type:'button',disabled:true,onclick:()=>guard('schedule-review',async()=>{
+    const n=Number(max.value),i=Number(interval.value);
+    if(!confirm.checked||blocked()||!Number.isInteger(n)||n<1||n>24||!Number.isInteger(i)||i<15||i>1440||!available.some(([k])=>k===kind.value)||!objectives.some(o=>o.id===objective.value))throw Error('Review the objective, authority and execution limits.');
+    await db.rpc('nrs_schedule_review',{p_workspace:workspaceId,p_objective:objective.value,p_kind:kind.value,p_interval:i,p_max_runs:n});
+    await render();toast('Recurring review authorized. The server processes due work every 15 minutes.','good');
+  })},'Authorize recurring review');
+  confirm.addEventListener('change',()=>create.disabled=!confirm.checked||blocked());
+  const active=scopedM.filter(m=>m.state==='active').length;
+  const k=(n,l)=>h('div',{class:'kpi'},h('strong',{},String(n)),h('span',{},l));
+  const schedule=manager()&&objectives.length&&available.length&&!blocked()?card('Authorize a recurring review',
+   h('p',{class:'muted'},'Reviews observe existing workspace records and produce recommendations. They do not send outreach, create orders, call models, or charge customers.'),
+   h('div',{class:'grid2'},field('Department',kind),field('Authorization objective',objective),field('Minimum interval',interval),field('Maximum completed reviews',max)),
+   h('label',{class:'onb-svc'},confirm,h('div',{},h('strong',{},'Authorize these recurring internal reviews'),h('p',{},'Expires after seven days or the selected run limit. One initial mission per review kind per business. No paid or external actions.'))),
+   h('div',{class:'obj-foot'},create)):card('Authorize a recurring review',empty(!manager()?'Only workspace managers may authorize work.':blocked()?'Execution is paused or unavailable.':!objectives.length?'Activate an objective and workforce before scheduling.':'All four initial review slots have been used. Renewal is not yet enabled.'));
+  const controls=m=>['active','paused'].includes(m.state)&&manager()?h('div',{class:'row-actions venture-actions'},
+   h('button',{class:'btn btn-outline-dark btn-sm',type:'button',disabled:m.state==='paused'&&blocked(),onclick:()=>guard('review:'+m.id,async()=>{await db.rpc('nrs_control_review',{p_mission:m.id,p_state:m.state==='active'?'paused':'active'});await render()})},m.state==='active'?'Pause':'Resume'),
+   h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:()=>{if(!window.confirm('Cancel this mission permanently?'))return;guard('review:'+m.id,async()=>{await db.rpc('nrs_control_review',{p_mission:m.id,p_state:'cancelled'});await render()})}},'Cancel mission')):null;
+  const renderMission=m=>h('article',{class:'obj'},h('div',{class:'obj-head'},h('div',{},h('h3',{},kinds[m.kind]||m.kind),h('p',{class:'muted'},'Objective: '+(S.obj.find(o=>o.id===m.objective_id)?.title||'Unavailable objective'))),sp(m.state)),
+   h('div',{class:'obj-meta'},h('span',{},m.completed_runs+' / '+m.max_runs+' completed'),h('span',{},'Every '+m.interval_minutes+' minutes'),h('span',{},'Expires '+fmt(m.expires_at))),
+   m.state==='active'?h('p',{class:'muted small'},'Next eligible: '+fmt(m.next_due_at)+' · subject to scheduler and current permissions.'):null,controls(m));
+  const renderReceipt=r=>h('article',{class:'obj'},h('div',{class:'obj-head'},h('div',{},h('h3',{},kinds[r.kind]||r.kind),h('p',{class:'muted small'},fmt(r.observed_at)+' · review '+r.sequence)),pill('Database observation','st-live')),
+   h('p',{},r.recommendation),h('div',{class:'obj-meta'},...Object.entries(r.observations||{}).map(([key,v])=>h('span',{},key.replace(/_cents$/,'').replaceAll('_',' ')+': ',h('b',{},key.endsWith('_cents')?usd(v):String(v))))),
+   h('p',{class:'muted small'},'External actions: '+r.external_actions+' · Model and provider spend: '+usd(r.spend_cents)));
+  return [head('Recurring missions','Server-side operational reviews for your business.',h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:()=>guard('review-refresh',async()=>{await refresh();toast('Mission records refreshed.','good')})},'Refresh missions')),...banner(),
+   h('div',{class:'kpis'},k(active,'Active review missions'),k(scopedR.length,'Recorded reviews'),k(0,'Permitted external actions')),schedule,
+   card('Mission controls',scopedM.length?h('div',{class:'stack'},...scopedM.map(renderMission)):empty('No recurring reviews authorized yet.')),
+   card('Execution receipts',scopedR.length?h('div',{class:'stack'},...scopedR.map(renderReceipt)):empty('No completed review receipts yet. The scheduler checks for due work every 15 minutes.')),
+   card('Commercial execution',h('p',{class:'muted'},'Autonomous sending, paid fulfillment and customer-facing model execution are not activated here. These require separate verified integrations and explicit authority.'))];
+ }
+ const VIEWS={overview,marketplace:()=>marketView(false),identity,offerings,'offer-studio':offerStudio,workforce,'review-workforce':reviewWorkforce,opportunities,acquisition,pipeline,orders,performance,intelligence,network:()=>network(false),membership,settings,
   support:()=>[head('Support'),card(null,h('p',{},'Email ',h('a',{href:'mailto:chayson@niterun.com?subject=NiteRun%20Services%20support'},'chayson@niterun.com'),'. Include your business name, never your password.'))]};
  async function render(){
   const [view,arg]=(location.hash.slice(1)||'overview').split('/');
@@ -430,9 +636,10 @@
   const nav=h('nav',{class:'side','aria-label':'Workspace'},h('div',{class:'side-ws'},h('small',{},'YOUR BUSINESS'),h('strong',{},brand())),
    ...NAV.map(([k,t])=>h('a',{href:'#'+k,class:(k===key||(key==='report'&&k==='orders'))?'on':'','aria-current':k===key?'page':null},t,
     k==='pipeline'&&pend?h('span',{class:'count'},String(pend)):null,k==='intelligence'&&openP?h('span',{class:'count'},String(openP)):null)));
-  const main=h('div',{class:'app-main'},h('p',{class:'muted'},'Loading…'));
+  const main=h('div',{class:'app-main'+(['offer-studio','acquisition','marketplace','review-workforce'].includes(key)?' venture-view':'')},h('p',{class:'muted'},'Loading…'));
+  nav.append(h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:()=>guard('manual-refresh',async()=>{await refresh();toast('Workspace refreshed.','good')})},'Refresh workspace'));
   root.replaceChildren(h('div',{class:'app-grid'},nav,main));
-  try{const c=key==='report'?await report(arg):key==='activity'?await activity(arg):VIEWS[key]();main.replaceChildren(...[].concat(c))}
+  try{const c=key==='report'?await report(arg):key==='activity'?await activity(arg):await VIEWS[key](arg);if(main.isConnected)main.replaceChildren(...[].concat(c))}
   catch(e){main.replaceChildren(empty('Could not load this section: '+errMsg(e)))}
  }
  boot();

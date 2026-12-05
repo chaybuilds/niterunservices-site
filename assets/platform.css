@@ -219,3 +219,22 @@ code{font-size:12px;background:#eef2ec;padding:2px 6px;border-radius:6px}
 .report-foot{margin-top:26px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:#5b6f64}
 @media print{.header,.side,.no-print,.app-toast,.skip-link{display:none!important}.app,.app-grid,.app-main{display:block;background:#fff;padding:0;min-height:0}.report{border:0;padding:0}}
 @media (max-width:860px){.cat-table .pt-row,.cap-table .pt-row{grid-template-columns:1fr 1fr}}
+
+/* Entrepreneurship views: preserve existing visual system, allow controls to wrap on narrow screens. */
+.venture-view .row-actions,.venture-actions{flex-wrap:wrap;margin-left:0;max-width:100%}
+.venture-view .row-actions .btn,.venture-actions .btn{white-space:normal;max-width:100%;text-align:center}
+.venture-view .kpis{grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr))}
+.venture-view .table-wrap{min-width:0;max-width:100%}
+.venture-view .onb-svc>div{min-width:0;overflow-wrap:anywhere}
+.venture-view .onb-svc input{flex-shrink:0}
+
+/* Marketplace uses the existing cards, status pills, and buttons; only responsive layout is added. */
+.market-card .obj-head{flex-wrap:wrap;align-items:flex-start}
+.market-card .obj-head>div{min-width:0;overflow-wrap:anywhere;flex:1 1 180px}
+.market-card .obj-foot{min-width:0;max-width:100%}
+.market-card .obj-foot details{min-width:0;width:100%}
+.market-filters>*{flex:1 1 180px;min-width:0;max-width:100%}
+.venture-view .obj-head>div{min-width:0;overflow-wrap:anywhere}
+.venture-view .btn{max-width:100%;white-space:normal;text-align:center}
+.venture-view .kpi{min-width:0;overflow-wrap:anywhere}
+@media(max-width:560px){.venture-view .obj-head{flex-wrap:wrap}.market-filters>*{flex-basis:100%}}
