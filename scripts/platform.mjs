@@ -257,6 +257,26 @@ export function platformPages(kit,{href,esc,icon}){
  const appShell=(route,title,bodyClass,script,main)=>add(route.slice(1)+'index.html',{title,route,depth:1,robots:'noindex,nofollow',bodyClass:'app-page '+bodyClass,scripts:['nrs-config.js','nrs-client.js',script],desc:title,content:main});
  appShell('/app/','Business workspace','dash','app.js',`<div class="app" data-app><div class="app-loading" data-loading>Loading your business…</div></div><noscript><p class="wrap">The workspace needs JavaScript.</p></noscript>`);
  appShell('/admin/','Control center','admin','admin.js',`<div class="app" data-admin><div class="app-loading" data-loading>Checking access…</div></div>`);
+ const pub=(route,title,mode,robots,desc,body)=>add(route.slice(1)+'index.html',{title,route,depth:1,robots,bodyClass:'auth-page pub-page',scripts:['nrs-config.js','nrs-client.js','commerce.js'],desc,
+  content:`<section class="auth-wrap"><div class="auth-card pub-card" data-commerce="${mode}">${body}</div></section>`});
+ pub('/q/','Your quote','quote','noindex,nofollow','A private quote.',`<div data-out><p class="muted">Loading your quote…</p></div><noscript><p>This page needs JavaScript.</p></noscript>`);
+ pub('/r/','Your deliverable','deliverable','noindex,nofollow','A private deliverable.',`<div data-out><p class="muted">Loading…</p></div><noscript><p>This page needs JavaScript.</p></noscript>`);
+ pub('/buy/','Submit a purchasing request','buy','index,follow','Businesses: tell independent operators on NiteRun Services what you need to buy.',`
+   <span class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> FOR BUSINESSES BUYING SERVICES</span>
+   <h1>Tell us what you need.</h1>
+   <p class="muted">Describe a real purchase you plan to make: a website, an audit, automation, content or research. We review every request. If an independent operator on the platform can fulfill it, we introduce you by email. No obligation, no cost to submit.</p>
+   <form novalidate data-buy-form>
+    <div class="grid2"><label class="field"><span>Company</span><input name="company" required minlength="2" maxlength="160" autocomplete="organization"></label>
+    <label class="field"><span>Your name</span><input name="contact" required minlength="2" maxlength="120" autocomplete="name"></label></div>
+    <div class="grid2"><label class="field"><span>Work email</span><input name="email" type="email" required maxlength="180" autocomplete="email"></label>
+    <label class="field"><span>What kind of work</span><select name="category"><option value="website">Website</option><option value="audit">Website audit</option><option value="automation">Automation</option><option value="content">Content</option><option value="research">Research</option><option value="other">Other</option></select></label></div>
+    <label class="field"><span>What do you need? (20+ characters)</span><textarea name="description" rows="4" required minlength="20" maxlength="2000"></textarea></label>
+    <div class="grid2"><label class="field"><span>Budget (optional)</span><input name="budget" maxlength="120" placeholder="e.g. $500–$1,500"></label>
+    <label class="field"><span>Location (optional)</span><input name="location" maxlength="120" placeholder="City, ST"></label></div>
+    <label class="consent"><input type="checkbox" name="ok" required><span>I agree that NiteRun Services may share this request (without my contact details) with vetted operators and email me an introduction. <a href="../legal/privacy/">Privacy</a>.</span></label>
+    <button class="btn btn-primary btn-block" type="submit">Submit request</button>
+    <div class="form-status" role="status" aria-live="polite"></div>
+   </form>`);
  add('404.html',{title:'Page not found',route:'/404.html',depth:0,robots:'noindex,follow',desc:'Page not found.',
   content:hero('ERROR 404','Wrong turn.<br><em>Right place.</em>','That address is not here.',`<a class="btn btn-primary" href="/">Back home ${icon('arrow',19)}</a> <a class="btn btn-outline" href="/local/">Local services</a>`)});
  return pages;

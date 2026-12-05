@@ -92,3 +92,12 @@ test('platform migrations stay inside nrs_ objects and protect records',()=>{
  const v3=readFileSync('supabase/migrations/20261205020000_nrs_operating_environment_v3.sql','utf8');
  assert.match(v3,/nrs_fin_append_only/);assert.match(v3,/requires written evidence/);
 });
+test('v4 client pages: quote, deliverable and buyer request exist with correct indexing',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ const q=await readFile('dist/q/index.html','utf8'),r=await readFile('dist/r/index.html','utf8'),b=await readFile('dist/buy/index.html','utf8'),rb=await readFile('dist/robots.txt','utf8');
+ assert.match(q,/noindex,nofollow/);assert.match(r,/noindex,nofollow/);assert.match(q,/data-commerce="quote"/);assert.match(b,/data-buy-form/);
+ assert.match(rb,/Disallow: \/q\//);assert.match(rb,/Disallow: \/r\//);
+ const cfg=await readFile('dist/assets/nrs-config.js','utf8');assert.match(cfg,/nrs-commerce/);
+ for(const f of ['commerce.js','app.js','admin.js']){const js=await readFile('dist/assets/'+f,'utf8');assert.doesNotMatch(js,/\.innerHTML\s*=|insertAdjacentHTML/,f)}
+ const app=await readFile('dist/assets/app.js','utf8');for(const v of ['executive','quotes','buyers','nrs_readiness','nrs_opportunity_ev','nrs_create_delivery_link'])assert.match(app,new RegExp(v));
+});

@@ -4,7 +4,7 @@
 import 'jsr:@supabase/functions-js/edge-runtime.d.ts';
 import { createClient } from 'npm:@supabase/supabase-js@2.83.0';
 import { safeWebsiteUrl } from './url-guard.ts';
-import { analyze, recommend, pitch, type FetchFacts } from './audit-logic.ts';
+import { analyze, recommend, pitch, qaReport, type FetchFacts } from './audit-logic.ts';
 
 const ALLOWED = new Set(['https://niterunservices.com', 'https://www.niterunservices.com', 'http://127.0.0.1:8778', 'http://localhost:8778']);
 const UA = 'NiteRunServices-Audit/1.0 (+https://niterunservices.com)';
@@ -53,13 +53,24 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: headers(origin) });
   if (req.method !== 'POST') return reply({ error: 'method not allowed' }, 405, origin);
   const jwt = (req.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  let body: { order_id?: string } = {};
+  let body: { order_id?: string; as_user?: string } = {};
   try { body = await req.json(); } catch { return reply({ error: 'invalid json' }, 400, origin); }
   if (!/^[0-9a-f-]{36}$/i.test(String(body.order_id || ''))) return reply({ error: 'invalid order' }, 400, origin);
   const db = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { auth: { persistSession: false } });
-  const { data: u, error: ue } = await db.auth.getUser(jwt);
-  if (ue || !u?.user) return reply({ error: 'sign in required' }, 401, origin);
-  const { data: claim, error: ce } = await db.rpc('nrs_audit_claim', { p_order: body.order_id, p_user: u.user.id });
+  // Two callers: a signed-in owner (JWT), or the AI executive acting under that owner's standing authorization.
+  // Either way nrs_audit_claim re-checks that the user is still an owner/admin of the order's workspace.
+  let userId: string | null = null;
+  const execKey = req.headers.get('x-nrs-executive');
+  if (execKey) {
+    const { data: okKey } = await db.rpc('nrs_exec_verify_key', { p_key: execKey });
+    if (okKey !== true || !/^[0-9a-f-]{36}$/i.test(String(body.as_user || ''))) return reply({ error: 'not authorized' }, 401, origin);
+    userId = String(body.as_user);
+  } else {
+    const { data: u, error: ue } = await db.auth.getUser(jwt);
+    if (ue || !u?.user) return reply({ error: 'sign in required' }, 401, origin);
+    userId = u.user.id;
+  }
+  const { data: claim, error: ce } = await db.rpc('nrs_audit_claim', { p_order: body.order_id, p_user: userId });
   if (ce) return reply({ error: 'claim failed' }, 500, origin);
   if (!claim?.claimed) return reply({ claimed: false, reason: claim?.reason }, 409, origin);
   const finish = (ok: boolean, score: number, report: unknown, sha: string | null, err: string | null) =>
@@ -90,7 +101,14 @@ Deno.serve(async (req) => {
     const report = { version: 'website_audit_v1', client_name: claim.client_name, prepared_by: claim.agency_name, url: facts.requested_url,
       audited_at: new Date().toISOString(), score: result.score, facts: result.facts, findings: result.findings, recommendations: recs, pitch: draft,
       method: 'Automated checks of the public homepage, robots.txt and sitemap.xml. No login areas were accessed.' };
-    const deliverable = await finish(true, result.score, report, sha, null);
+    // Quality assurance: nothing is delivered unless every check passes.
+    const qa = qaReport(report);
+    if (!qa.passed) {
+      const failed = qa.checks.filter((c) => !c.ok).map((c) => c.id).join(', ');
+      await finish(false, 0, {}, null, 'Quality assurance blocked delivery: ' + failed);
+      return reply({ ok: false, error: 'qa_failed', failed }, 200, origin);
+    }
+    const deliverable = await finish(true, result.score, { ...report, qa }, sha, null);
     // Sales department: refresh the pending outreach draft for this prospect with the audit's real findings.
     if (claim.opportunity_id) {
       const { data: op } = await db.from('nrs_opportunities').select('id,objective_id,first_run_id').eq('id', claim.opportunity_id).single();

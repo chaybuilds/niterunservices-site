@@ -105,3 +105,23 @@ export function pitch(client: string, agency: string, findings: Finding[], score
       `I put the full findings in a short report. Want me to send it over?\n\n[Your name]\n${agency}`,
   };
 }
+
+// Quality assurance gate. A report must pass every check before it is delivered.
+export type QaResult = { passed: boolean; checked_at: string; checks: { id: string; ok: boolean; detail: string }[] };
+export function qaReport(r: { client_name?: unknown; url?: unknown; score?: unknown; findings?: unknown; recommendations?: unknown; method?: unknown; facts?: unknown }, now = new Date()): QaResult {
+  const findings = Array.isArray(r.findings) ? (r.findings as Finding[]) : [];
+  const issues = findings.filter((f) => f.severity !== 'pass');
+  const unreachable = findings.some((f) => f.id === 'site_unreachable');
+  const checks = [
+    { id: 'client_named', ok: typeof r.client_name === 'string' && r.client_name.trim().length > 0, detail: 'Report names the client.' },
+    { id: 'subject_url', ok: typeof r.url === 'string' && /^https?:\/\//.test(r.url), detail: 'Report records the audited address.' },
+    { id: 'score_range', ok: Number.isInteger(r.score) && (r.score as number) >= 0 && (r.score as number) <= 100, detail: 'Score is an integer from 0 to 100.' },
+    { id: 'has_findings', ok: findings.length > 0, detail: 'At least one finding is recorded.' },
+    { id: 'findings_actionable', ok: issues.every((f) => f.title && f.detail && f.impact.length > 10 && f.fix.length > 5), detail: 'Every problem states detail, impact and a fix.' },
+    { id: 'coverage', ok: unreachable || findings.length >= 6, detail: 'A reachable site is checked across at least six areas.' },
+    { id: 'score_consistent', ok: unreachable ? r.score === 0 : !(issues.some((f) => f.severity === 'critical') && (r.score as number) > 90), detail: 'Score agrees with the severity of findings.' },
+    { id: 'method_disclosed', ok: typeof r.method === 'string' && r.method.length > 20, detail: 'Method and limits are disclosed.' },
+    { id: 'recommendations', ok: Array.isArray(r.recommendations) && (r.recommendations as unknown[]).length <= 3, detail: 'Recommendations are present and capped at three.' },
+  ];
+  return { passed: checks.every((c) => c.ok), checked_at: now.toISOString(), checks };
+}

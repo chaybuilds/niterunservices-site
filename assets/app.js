@@ -10,11 +10,11 @@
  const METRICS={qualified_conversations:'Qualified sales conversations',qualified_opportunities:'Qualified opportunities',meetings_booked:'Meetings booked',delivered_audits:'Delivered audits',paying_clients:'Paying clients'};
  const MAT={planned:['Planned','st-plan'],in_development:['In development','st-dev'],implemented:['Implemented','st-dev'],tested:['Tested','st-live'],commercially_available:['Commercially available','st-live'],independently_verified:['Independently verified','st-gold']};
  const DEPTS=['Research','Sales','Marketing','Production','Procurement','Operations','Financial','Intelligence'];
- const NAV=[['overview','Overview'],['identity','1 · Identity & objectives'],['offerings','2 · Catalog & offerings'],['workforce','3 · AI workforce'],['opportunities','4 · Opportunities'],
-  ['pipeline','5 · Sales pipeline'],['orders','6 · Orders & fulfillment'],['performance','7 · Performance'],['intelligence','8 · Intelligence'],
-  ['activity','Activity & evidence'],['network','Distribution network'],['membership','Membership'],['settings','Settings'],['support','Support']];
+ const NAV=[['overview','Overview'],['identity','1 · Identity & objectives'],['offerings','2 · Catalog & offerings'],['workforce','3 · AI workforce'],['executive','AI Executive'],['opportunities','4 · Opportunities'],
+  ['pipeline','5 · Sales pipeline'],['quotes','Quotes & payments'],['orders','6 · Orders & fulfillment'],['performance','7 · Performance'],['intelligence','8 · Intelligence'],
+  ['activity','Activity & evidence'],['network','Distribution network'],['buyers','Buyer requests'],['membership','Membership'],['settings','Settings'],['support','Support']];
  const S={user:null,admin:false,defs:[],catalog:[],caps:[],dist:[],apps:[],ws:null,workspaces:[],profile:null,inst:[],obj:[],runs:[],opps:[],aps:[],audit:[],ctl:null,
-  offerings:[],orders:[],fin:[],props:[],busy:new Set()};
+  offerings:[],orders:[],fin:[],props:[],grants:[],tasks:[],memory:[],calls:[],quotes:[],convs:[],deliveries:[],ready:[],ev:[],flash:null,busy:new Set()};
 
  // ---------- helpers (never innerHTML with data)
  function h(tag,attrs,...kids){const el=document.createElement(tag);
@@ -53,9 +53,15 @@
    db.select('nrs_audit_events',w+'&order=id.desc&limit=150&select=*'),db.select('nrs_controls','id=eq.1&select=global_execution_enabled,reason'),
    db.select('nrs_offerings',w+'&select=*'),db.select('nrs_orders',w+'&order=created_at.desc&limit=200&select=*'),
    db.select('nrs_financial_entries',w+'&order=occurred_on.desc,created_at.desc&limit=500&select=*'),db.select('nrs_proposals',w+'&order=created_at.desc&limit=100&select=*'),
-   db.select('nrs_workspaces','id=eq.'+S.ws.id+'&select=*')]);
+   db.select('nrs_workspaces','id=eq.'+S.ws.id+'&select=*'),
+   db.select('nrs_executive_grants',w+'&order=created_at.desc&limit=5&select=*'),db.select('nrs_tasks',w+'&order=created_at.desc&limit=200&select=*'),
+   db.select('nrs_executive_memory',w+'&order=id.desc&limit=60&select=*'),db.select('nrs_model_calls',w+'&order=id.desc&limit=200&select=*'),
+   db.select('nrs_quotes',w+'&order=created_at.desc&limit=100&select=id,opportunity_id,client_name,client_email,subject_url,scope,items,total_cents,collect_via,status,expires_at,accepted_at,accepted_by_name,paid_at,paid_cents,created_at'),
+   db.select('nrs_conversations',w+'&order=occurred_at.desc&limit=100&select=*'),db.select('nrs_deliveries',w+'&select=order_id,first_viewed_at,view_count'),
+   db.rpc('nrs_readiness',{p_workspace:S.ws.id}).catch(()=>[]),db.rpc('nrs_opportunity_ev',{p_workspace:S.ws.id}).catch(()=>[])]);
   [S.profile]=r[0];S.inst=r[1];S.obj=r[2];S.runs=r[3];S.opps=r[4];S.aps=r[5];S.audit=r[6];S.ctl=r[7][0]||null;S.offerings=r[8];S.orders=r[9];S.fin=r[10];S.props=r[11];
   if(r[12][0])S.ws={...r[12][0],role:S.ws.role};
+  [S.grants,S.tasks,S.memory,S.calls,S.quotes,S.convs,S.deliveries,S.ready,S.ev]=r.slice(13).map(x=>x||[]);
  }
  async function refresh(){await load();render()}
 
@@ -226,7 +232,7 @@
   const k=(n,l)=>h('div',{class:'kpi'},h('strong',{},String(n)),h('span',{},l));
   const open=S.props.filter(p=>p.status==='proposed'),act=S.obj.filter(o=>o.status==='active');
   return [head(brand(),(def()?def().name:'')+(S.profile&&S.profile.tagline?' · '+S.profile.tagline:'')),...banner(),
-   card('Your business journey',j.el,j.nextI>=0?h('p',{class:'muted'},'Next: ',h('b',{},NEXT[j.nextI]||'')):h('p',{class:'muted'},'Every step has been completed at least once. Keep improving from evidence.')),
+   readinessCard(),card('Your business journey',j.el,j.nextI>=0?h('p',{class:'muted'},'Next: ',h('b',{},NEXT[j.nextI]||'')):h('p',{class:'muted'},'Every step has been completed at least once. Keep improving from evidence.')),
    h('div',{class:'kpis'},k(S.opps.length,'Prospects discovered'),k(S.opps.filter(o=>o.website_verified).length,'Websites verified'),k(S.orders.filter(o=>o.status==='delivered').length,'Orders delivered'),
     k(S.aps.filter(a=>a.status==='pending').length,'Awaiting approval'),h('div',{class:'kpi'},h('strong',{class:'money'},usd(t.revenue)),h('span',{},'Revenue reported'))),
    card('Active objectives',act.length?h('div',{class:'stack'},...act.map(objectiveCard)):empty('No active objectives.')),
@@ -303,7 +309,7 @@
   return [head('Opportunities','Real businesses from public records, scored on verified signals.'),...banner(),
    card('Audit any website',h('p',{class:'muted'},'For a client or prospect you found yourself. The report is produced under your brand.'),
     h('div',{class:'row'},cn,cu,h('button',{class:'btn btn-primary btn-sm',disabled:blocked(),onclick:()=>{if(cn.value.trim().length<1||cu.value.trim().length<4){toast('Enter a name and website.','bad');return}orderAudit(null,cu.value.trim(),cn.value.trim())}},'Audit website'))),
-   card('Discovered businesses',S.opps.length?h('div',{class:'table-wrap'},h('table',{class:'opps'},h('thead',{},h('tr',{},...['Business','Score','Website','Phone','Status',''].map(t=>h('th',{},t)))),
+   card('Discovered businesses',S.opps.length?h('div',{class:'table-wrap'},h('table',{class:'opps'},h('thead',{},h('tr',{},...['Business','Score','Expected value','Website','Phone','Status',''].map(t=>h('th',{},t)))),
     h('tbody',{},...S.opps.map(o=>{const a=auditOf(o.id);
      const site=o.website?h('a',{href:/^https?:/i.test(o.website)?o.website:'https://'+o.website,target:'_blank',rel:'noopener noreferrer nofollow'},o.website.replace(/^https?:\/\//,'').slice(0,40)):h('span',{class:'muted'},'none listed');
      const why=h('details',{},h('summary',{},'Why'),h('ul',{},...(o.score_reasons||[]).map(r=>h('li',{},r))),h('a',{href:'https://www.openstreetmap.org/'+o.source_ref,target:'_blank',rel:'noopener noreferrer'},'Source record ↗'));
@@ -311,7 +317,7 @@
       a?(a.status==='delivered'?h('a',{href:'#report/'+a.id},'Audit report'):sp(a.status)):(o.website&&manager()?h('button',{class:'btn btn-outline-dark btn-sm',disabled:blocked(),onclick:()=>orderAudit(o.id)},'Audit site'):null),
       manager()&&o.status==='new'?h('button',{class:'linklike',onclick:()=>guard('q'+o.id,async()=>{await db.rpc('nrs_set_opportunity_status',{p_opportunity:o.id,p_status:'qualified'});await refresh()})},'Qualify'):null,
       manager()&&['new','qualified'].includes(o.status)?h('button',{class:'linklike',onclick:()=>guard('q'+o.id,async()=>{await db.rpc('nrs_set_opportunity_status',{p_opportunity:o.id,p_status:'rejected'});await refresh()})},'Reject'):null);
-     return h('tr',{},h('td',{},h('strong',{},o.name),h('div',{class:'muted small'},o.address||'')),h('td',{},h('span',{class:'score'},String(o.score))),
+     return h('tr',{},h('td',{},h('strong',{},o.name),h('div',{class:'muted small'},o.address||'')),h('td',{},h('span',{class:'score'},String(o.score))),evCell(o.id),
       h('td',{},site,' ',o.website?pill(o.website_verified?'verified':'unverified',o.website_verified?'st-live':'st-plan'):null),h('td',{},o.phone||'—'),h('td',{},sp(o.status)),h('td',{},why,act))}))))
     :empty('Run research on an objective to discover businesses.'))]}
  function pipeline(){
@@ -327,9 +333,14 @@
     :h('div',{class:'obj-foot'},h('span',{class:'muted'},a.decided_at?'Decided '+fmt(a.decided_at)+(a.note?' · '+a.note:''):''),copy))};
   return [head('Sales pipeline','Outreach drafts from the Sales department. Approval records your decision; email sending is not connected yet.'),
    card('Waiting for your approval',pend.length?h('div',{class:'stack'},...pend.map(one)):empty('Nothing waiting. Drafts appear after research runs and audits.')),
-   card('Decided',done.length?h('div',{class:'stack'},...done.map(one)):empty('No decisions yet.'))]}
+   card('Decided',done.length?h('div',{class:'stack'},...done.map(one)):empty('No decisions yet.')),crm()]}
+ function evCell(id){const e=S.ev.find(x=>x.opportunity_id===id);if(!e)return h('td',{},'—');
+  return h('td',{},h('span',{class:'money'+(e.ev_cents<0?' neg':'')},usd(e.ev_cents)),h('div',{class:'muted small',title:e.basis},'P(sale) '+(Number(e.p_sale)*100).toFixed(1)+'%'))}
+ function deliverBtn(o){const d=S.deliveries.find(x=>x.order_id===o.id);
+  return h('span',{},d&&d.first_viewed_at?pill('client opened','st-live'):null,' ',h('button',{class:'linklike',onclick:()=>guard('dl'+o.id,async()=>{const t=await db.rpc('nrs_create_delivery_link',{p_order:o.id});
+   S.flash={label:'Client link for '+o.client_name+'. We record when they open it.',url:site()+'r/?t='+t};await refresh();window.scrollTo(0,0)})},d?'New client link':'Client link'))}
  function orders(){
-  return [head('Orders & fulfillment','Production orders and deliverables. Wholesale production is free during the pilot.'),...banner(),
+  return [head('Orders & fulfillment','Production orders and deliverables. Wholesale production is free during the pilot.'),...banner(),h('div',{'data-newlink':''},flash()),
    card(null,S.orders.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Created','Client','Product','Status','Your price','Wholesale','Paid',''].map(t=>h('th',{},t)))),
     h('tbody',{},...S.orders.map(o=>{const paid=S.fin.filter(e=>e.order_id===o.id&&e.kind==='revenue').reduce((s,e)=>s+e.amount_cents,0),hasPay=S.fin.some(e=>e.order_id===o.id&&e.kind==='revenue');
      const amt=h('input',{type:'number',min:0,step:1,class:'price-in','aria-label':'Amount paid'});amt.value=String(o.retail_cents/100);
@@ -337,6 +348,7 @@
       h('td',{},sp(o.status),o.error?h('div',{class:'muted small'},o.error):null),h('td',{class:'money'},usd(o.retail_cents)),h('td',{},h('span',{class:'money'},usd(o.wholesale_cents)),h('div',{class:'muted small'},o.billing_status==='pilot_no_charge'?'pilot: no charge':o.billing_status)),
       h('td',{},hasPay?h('span',{class:'money'},usd(paid),' ',pill('reported','st-dev')):'—'),
       h('td',{},h('span',{class:'row-actions'},o.status==='delivered'?h('a',{href:'#report/'+o.id},'Open report'):null,
+       o.status==='delivered'&&manager()?deliverBtn(o):null,
        manager()&&['failed','requested'].includes(o.status)&&o.attempts<o.max_attempts?h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>retryOrder(o)},o.status==='requested'?'Start':'Retry'):null,
        manager()&&o.status==='delivered'&&!hasPay?h('details',{},h('summary',{class:'linklike'},'Record payment'),h('div',{class:'row'},'$',amt,h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('pay'+o.id,async()=>{
         await db.rpc('nrs_record_entry',{p_workspace:S.ws.id,p_kind:'revenue',p_amount_cents:Math.round(Number(amt.value||0)*100),p_occurred_on:new Date().toISOString().slice(0,10),p_order:o.id,p_item:o.item_id,p_memo:'Client payment for '+item(o.item_id).name});
@@ -421,7 +433,128 @@
   return [head('Settings'),card('Business',h('p',{},h('b',{},brand()),' · your role: ',S.ws.role||''),sel,h('p',{class:'muted'},'Pausing cancels queued work immediately; running work stops at its next checkpoint.'),S.ws.role==='owner'?pb:null),
    card('Account',h('p',{},'Signed in as ',h('b',{},S.user.email||'')),h('div',{class:'row'},pw,h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>guard('pw',async()=>{if(pw.value.length<10)throw new Error('Use at least 10 characters.');await auth.updatePassword(pw.value);pw.value='';toast('Password updated.','good')})},'Change password')),
     h('p',{},h('button',{class:'btn btn-outline-dark btn-sm',onclick:async()=>{await auth.signOut();location.replace(BASE+'login/')}},'Log out')),S.admin?h('p',{},h('a',{href:BASE+'admin/'},'Open the platform control center →')):null)]}
- const VIEWS={overview,identity,offerings,workforce,opportunities,pipeline,orders,performance,intelligence,network:()=>network(false),membership,settings,
+ // ---------- AI executive: standing authorization, durable task queue, memory, model spend
+ const SCOPES=[['research.discover','Research','Discover and verify prospects for active objectives on a schedule'],
+  ['production.audit','Production','Audit the top verified prospects (website audits, under your brand)'],
+  ['sales.personalize','Sales','Rewrite pending outreach drafts from audit findings with an AI model (needs a model key)'],
+  ['sales.followups','Sales','Create follow-up reminders for you 3 days after an approved draft with no logged reply'],
+  ['intelligence.proposals','Intelligence','Run a daily economic review and propose next actions']];
+ const TS={queued:'st-dev',running:'st-dev',succeeded:'st-live',failed:'st-bad',cancelled:'st-plan',open:'st-dev',done:'st-live'};
+ const grant=()=>S.grants.find(g=>g.status==='active'&&new Date(g.expires_at)>new Date());
+ function taskResult(t){const r=t.result||{};if(t.error)return t.error;if(r.skipped)return 'Skipped: '+String(r.skipped).replace(/_/g,' ');
+  if(r.summary)return `${r.summary.kept??0} businesses kept, ${r.summary.verified??0} verified sites`;if(r.score!=null)return 'Audit delivered, score '+r.score;
+  if(r.proposals!=null)return r.proposals+' rule(s) produced proposals';if(r.personalized)return 'Draft personalized ('+r.model+')';if(r.already)return 'Already '+r.already;return ''}
+ function executive(){
+  const g=grant(),spent=S.calls.filter(c=>new Date(c.created_at)>new Date(new Date().getFullYear(),new Date().getMonth(),1)).reduce((s,c)=>s+c.cost_cents,0);
+  const sys=S.tasks.filter(t=>t.assignee==='system'),mine=S.tasks.filter(t=>t.assignee==='owner'&&t.status==='open');
+  const f={scopes:new Set(g?g.scopes:['research.discover','production.audit','intelligence.proposals','sales.followups']),cap:g?g.daily_task_cap:10,budget:g?g.monthly_ai_budget_cents/100:5,cadence:g?g.cadence_hours:24,days:30};
+  const num=(k,a)=>{const el=h('input',{type:'number',...a});el.value=String(f[k]);el.addEventListener('input',()=>f[k]=Number(el.value));return el};
+  const form=h('div',{class:'stack'},...SCOPES.map(([id,dep,d])=>h('label',{class:'onb-svc'},h('input',{type:'checkbox',checked:f.scopes.has(id),onchange:e=>e.target.checked?f.scopes.add(id):f.scopes.delete(id)}),
+    h('div',{},h('strong',{},dep),h('p',{},d)))),
+   h('div',{class:'grid3'},field('Max tasks per day',num('cap',{min:1,max:50})),field('Monthly AI budget ($)',num('budget',{min:0,max:1000,step:1}),'Model spend stops at this cap.'),field('Research cadence (hours)',num('cadence',{min:6,max:168}))),
+   field('Authorization lasts (days)',num('days',{min:1,max:90}),'It expires on its own. Revoke any time.'),
+   h('p',{class:'muted small'},'Never included: sending messages, contacting anyone, spending money, issuing refunds or signing anything. Those stay with you.'),
+   h('button',{class:'btn btn-primary btn-sm',disabled:blocked(),onclick:()=>guard('grant',async()=>{if(!f.scopes.size)throw new Error('Choose at least one responsibility.');
+    await db.rpc('nrs_grant_executive',{p_workspace:S.ws.id,p_scopes:[...f.scopes],p_daily_cap:f.cap,p_budget_cents:Math.round(f.budget*100),p_cadence_hours:f.cadence,p_days:f.days});
+    await refresh();toast('Authorization saved. The executive checks for work every 10 minutes.','good')})},g?'Update authorization':'Authorize the AI executive'));
+  const status=g?h('div',{},h('p',{},pill('Authorized','st-live'),' until ',h('b',{},new Date(g.expires_at).toLocaleDateString()),' · up to '+g.daily_task_cap+' tasks/day · research every '+g.cadence_hours+'h'),
+    h('p',{class:'small'},'Responsibilities: ',g.scopes.map(s=>(SCOPES.find(x=>x[0]===s)||[s,s])[1]+' ('+s.split('.')[1].replace('_',' ')+')').join(', ')),
+    h('p',{class:'small'},'AI model spend this month: ',h('b',{class:'money'},usd(spent)),' of ',usd(g.monthly_ai_budget_cents)),
+    h('div',{class:'row'},h('button',{class:'btn btn-primary btn-sm',disabled:blocked(),onclick:()=>guard('runnow',async()=>{const r=await db.rpc('nrs_executive_run_now',{p_workspace:S.ws.id});await refresh();
+      toast(r.planned+' task(s) planned, '+r.dispatched+' started. Refresh in a minute for results.','good');poll2()})},'Run now'),
+     h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>guard('revoke',async()=>{await db.rpc('nrs_revoke_executive',{p_workspace:S.ws.id});await refresh();toast('Authorization revoked. Queued tasks cancelled.','good')})},'Revoke')))
+   :h('p',{},pill('Not authorized','st-plan'),' The executive does nothing until you authorize it.');
+  const q=sys.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Created','Department','Task','Status','Attempts','Result'].map(t=>h('th',{},t)))),
+   h('tbody',{},...sys.slice(0,60).map(t=>h('tr',{},h('td',{},fmt(t.created_at)),h('td',{},t.department),h('td',{},t.title),h('td',{},pill(t.status,TS[t.status]||'st-plan'),t.status==='queued'&&new Date(t.run_after)>new Date()?h('div',{class:'muted small'},'retry '+fmt(t.run_after)):null),
+    h('td',{},t.attempts+'/'+t.max_attempts),h('td',{class:'wrapcell'},taskResult(t)))))))
+   :empty('No tasks yet. Authorize the executive, then press Run now or wait for the next 10-minute cycle.');
+  return [head('AI Executive','Works toward your objectives on a schedule, with your browser closed, inside the limits you set. Every action is leased, retried on failure and recorded.'),...banner(),
+   card('Authorization',status,manager()?h('details',{class:'mt',open:!g},h('summary',{class:'linklike'},g?'Change authorization':'Set up'),form):null),
+   card('Your tasks',mine.length?h('div',{class:'stack'},...mine.map(t=>h('div',{class:'svc-row'},h('div',{},h('h3',{},t.title),h('p',{class:'muted small'},t.department+' · '+fmt(t.created_at))),
+    t.kind==='production.deliver_reminder'?h('a',{class:'btn btn-outline-dark btn-sm',href:'#orders'},'Open orders'):h('a',{class:'btn btn-outline-dark btn-sm',href:'#pipeline'},'Log the conversation'),
+    manager()?h('button',{class:'linklike',onclick:()=>guard('ct'+t.id,async()=>{await db.rpc('nrs_complete_owner_task',{p_task:t.id});await refresh()})},'Mark done'):null))):empty('Nothing assigned to you.')),
+   card('Work queue',q),
+   card('Memory',S.memory.length?h('ul',{class:'timeline'},...S.memory.slice(0,30).map(m=>h('li',{},h('div',{class:'tl-head'},h('strong',{},m.kind),h('time',{},fmt(m.created_at))),h('p',{},m.content))))
+    :empty('The executive records decisions, outcomes and lessons here as work happens.')),
+   card('Model usage',S.calls.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Time','Model','Purpose','Tokens in/out','Cost','Status'].map(t=>h('th',{},t)))),
+    h('tbody',{},...S.calls.slice(0,40).map(c=>h('tr',{},h('td',{},fmt(c.created_at)),h('td',{},c.model),h('td',{},c.purpose),h('td',{},c.input_tokens+' / '+c.output_tokens),h('td',{class:'money'},usd(c.cost_cents)),h('td',{},pill(c.status.replace(/_/g,' '),c.status==='ok'?'st-live':'st-plan')))))))
+    :empty('No model calls yet. Costs are estimates from configured per-token prices.'))]}
+ let polling2=null;
+ function poll2(){if(polling2)return;let n=0;polling2=setInterval(async()=>{n++;try{await refresh()}catch{}if(n>=15||!S.tasks.some(t=>['queued','running'].includes(t.status)&&t.assignee==='system')){clearInterval(polling2);polling2=null}},8000)}
+
+ // ---------- quotes, payments and CRM
+ const QS={draft:'st-plan',sent:'st-dev',accepted:'st-live',paid:'st-live',declined:'st-plan',expired:'st-plan',cancelled:'st-plan',refunded:'st-bad'};
+ const site=()=>location.origin+BASE;
+ const flash=()=>{const f=S.flash;S.flash=null;return f?linkBox(f.label,f.url):null};
+ function linkBox(label,url){const i=h('input',{readonly:true,'aria-label':label,class:'grow'});i.value=url;
+  return h('div',{class:'alert'},h('p',{},h('b',{},label),' Copy it now: for security only a fingerprint is stored, so it cannot be shown again (you can make a new one).'),
+   h('div',{class:'row'},i,h('button',{class:'btn btn-primary btn-sm',onclick:async()=>{try{await navigator.clipboard.writeText(url);toast('Link copied.','good')}catch{i.select()}}},'Copy')))}
+ function quotes(){
+  const open=S.catalog.filter(c=>c.open);
+  const v={opp:'',name:'',email:'',url:'',scope:'',days:14,via:S.admin?'stripe':'external',lines:[{item:open[0]?open[0].id:'',qty:1,price:((S.offerings.find(o=>o.item_id===(open[0]||{}).id&&o.active)||{}).retail_cents??(open[0]||{}).retail_cents??0)/100,desc:''}]};
+  const out=h('div',{});
+  const inp=(k,a={})=>{const el=h(a.tag||'input',{...a,tag:null});el.value=v[k];el.addEventListener('input',()=>v[k]=el.type==='number'?Number(el.value):el.value);return el};
+  const opp=h('select',{'aria-label':'Prospect'},h('option',{value:''},'— none —'),...S.opps.filter(o=>o.status!=='rejected').slice(0,200).map(o=>h('option',{value:o.id},o.name)));
+  const nameI=inp('name',{maxlength:200}),urlI=inp('url',{maxlength:300,placeholder:'clientsite.com'});
+  opp.addEventListener('change',()=>{v.opp=opp.value;const o=S.opps.find(x=>x.id===opp.value);if(o){v.name=o.name;nameI.value=o.name;if(o.website){v.url=o.website;urlI.value=o.website}}});
+  const linesBox=h('div',{class:'stack'});
+  const drawLines=()=>linesBox.replaceChildren(...v.lines.map((l,ix)=>{
+   const it=h('select',{'aria-label':'Item'},...open.map(c=>h('option',{value:c.id,selected:l.item===c.id},c.name)),h('option',{value:'',selected:!l.item},'Custom (you fulfill it)'));
+   const d=h('input',{maxlength:200,placeholder:'Describe the work','aria-label':'Custom description',hidden:!!l.item});d.value=l.desc;d.addEventListener('input',()=>l.desc=d.value);
+   const q=h('input',{type:'number',min:1,max:100,class:'st-in','aria-label':'Quantity'});q.value=l.qty;q.addEventListener('input',()=>l.qty=Number(q.value));
+   const p=h('input',{type:'number',min:0,step:1,class:'price-in','aria-label':'Unit price'});p.value=l.price;p.addEventListener('input',()=>l.price=Number(p.value));
+   it.addEventListener('change',()=>{l.item=it.value;d.hidden=!!l.item;if(l.item){const off=S.offerings.find(o=>o.item_id===l.item&&o.active);l.price=(off?off.retail_cents:item(l.item).retail_cents)/100;p.value=l.price}});
+   return h('div',{class:'row'},it,d,'× ',q,' $',p,v.lines.length>1?h('button',{class:'linklike',type:'button',onclick:()=>{v.lines.splice(ix,1);drawLines()}},'Remove'):null)}));drawLines();
+  const via=h('select',{'aria-label':'Collect payment'},h('option',{value:'external',selected:v.via==='external'},'Client pays you directly (record it when paid)'),
+   S.admin?h('option',{value:'stripe',selected:v.via==='stripe'},'Card via Stripe on the quote page (pilot)'):null);via.addEventListener('change',()=>v.via=via.value);
+  const form=h('div',{class:'stack'},h('div',{class:'grid2'},field('Prospect (optional)',opp),field('Client name',nameI)),h('div',{class:'grid2'},field('Client email (optional)',inp('email',{type:'email',maxlength:180})),field('Client website',urlI,'Required for website audits.')),
+   field('Scope of work',inp('scope',{tag:'textarea',rows:3,maxlength:3000,placeholder:'What you will deliver, by when, and what is not included.'})),
+   h('h3',{},'Line items'),linesBox,h('button',{class:'linklike',type:'button',onclick:()=>{if(v.lines.length<10){v.lines.push({item:'',qty:1,price:0,desc:''});drawLines()}}},'+ Add line'),
+   h('div',{class:'grid2'},field('Valid for (days)',inp('days',{type:'number',min:1,max:60})),field('Payment',via)),
+   h('button',{class:'btn btn-primary btn-sm',disabled:blocked(),onclick:()=>guard('quote',async()=>{
+    const items=v.lines.map(l=>l.item?{item_id:l.item,qty:l.qty,unit_cents:Math.round(l.price*100)}:{description:l.desc,qty:l.qty,unit_cents:Math.round(l.price*100)});
+    const r=await db.rpc('nrs_create_quote',{p_workspace:S.ws.id,p_opportunity:v.opp||null,p_client_name:v.name,p_client_email:v.email,p_subject_url:v.url,p_scope:v.scope,p_items:items,p_valid_days:v.days,p_collect_via:v.via});
+    S.flash={label:'Quote link for '+v.name+' ('+usd(r.total_cents)+').',url:site()+'q/?t='+r.public_token};await refresh();window.scrollTo(0,0)})},'Create quote'));
+  const list=S.quotes.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Created','Client','Total','Payment','Status',''].map(t=>h('th',{},t)))),
+   h('tbody',{},...S.quotes.map(q=>h('tr',{},h('td',{},fmt(q.created_at)),h('td',{},h('strong',{},q.client_name),h('div',{class:'muted small'},(q.items||[]).map(i=>i.qty+'× '+i.description).join(', '))),
+    h('td',{class:'money'},usd(q.total_cents)),h('td',{},q.collect_via==='stripe'?'Card (Stripe)':'Direct'),h('td',{},pill(q.status,QS[q.status]||'st-plan'),q.accepted_by_name?h('div',{class:'muted small'},'by '+q.accepted_by_name):null,
+     q.paid_at?h('div',{class:'muted small'},'paid '+fmt(q.paid_at)):null),
+    h('td',{},manager()?h('span',{class:'row-actions'},['draft','sent','accepted'].includes(q.status)?h('button',{class:'linklike',onclick:()=>guard('nl'+q.id,async()=>{const t=await db.rpc('nrs_quote_new_link',{p_quote:q.id});
+      document.querySelector('[data-newlink]').replaceChildren(linkBox('New link for '+q.client_name+'. Older links stop working.',site()+'q/?t='+t));window.scrollTo(0,0)})},'New link'):null,
+     q.status==='draft'?h('button',{class:'linklike',onclick:()=>guard('qs'+q.id,async()=>{await db.rpc('nrs_quote_set_status',{p_quote:q.id,p_status:'sent'});await refresh()})},'Mark sent'):null,
+     ['draft','sent'].includes(q.status)?h('button',{class:'linklike',onclick:()=>guard('qs'+q.id,async()=>{await db.rpc('nrs_quote_set_status',{p_quote:q.id,p_status:'cancelled'});await refresh()})},'Cancel'):null):null))))))
+   :empty('No quotes yet.');
+  return [head('Quotes & payments','Proposals with scope and pricing. Clients accept on a private link; card payments are verified by Stripe’s signed webhook before revenue counts as verified.'),...banner(),
+   h('div',{'data-newlink':''},flash()),manager()?card('New quote',form):null,card('Quotes',list),
+   card(null,h('p',{class:'muted small'},'Only production items that are open can be quoted as NITERUN production. Custom lines are fulfilled by you. Card collection runs in Stripe test mode during the pilot and only for platform-operated pilot businesses, because funds settle to the platform’s account.'))]}
+ function crm(){
+  const v={opp:'',channel:'email',dir:'outbound',summary:'',qualified:false};
+  const opp=h('select',{'aria-label':'Prospect'},h('option',{value:''},'— choose —'),...S.opps.filter(o=>o.status!=='rejected').slice(0,300).map(o=>h('option',{value:o.id},o.name)));opp.addEventListener('change',()=>v.opp=opp.value);
+  const ch=h('select',{'aria-label':'Channel'},...['email','phone','in_person','text','other'].map(c=>h('option',{value:c},c.replace('_',' '))));ch.addEventListener('change',()=>v.channel=ch.value);
+  const di=h('select',{'aria-label':'Direction'},h('option',{value:'outbound'},'I contacted them'),h('option',{value:'inbound'},'They replied / contacted me'));di.addEventListener('change',()=>v.dir=di.value);
+  const sm=h('textarea',{rows:2,maxlength:2000,'aria-label':'Summary',placeholder:'What was said and what happens next'});sm.addEventListener('input',()=>v.summary=sm.value);
+  const ql=h('input',{type:'checkbox'});ql.addEventListener('change',()=>v.qualified=ql.checked);
+  const follow=S.tasks.filter(t=>t.assignee==='owner'&&t.status==='open'&&t.kind==='sales.followup_reminder');
+  return card('Conversations (CRM)',follow.length?h('div',{class:'alert warn'},h('b',{},follow.length+' follow-up(s) due: '),follow.map(t=>t.title.replace('Follow up with ','')).join(', ')):null,
+   manager()?h('div',{class:'stack'},h('div',{class:'grid3'},field('Prospect',opp),field('Channel',ch),field('Direction',di)),field('Summary',sm),
+    h('label',{class:'row'},ql,' This is a qualified sales conversation (a real decision-maker discussed buying)'),
+    h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('conv',async()=>{if(!v.opp)throw new Error('Choose the prospect.');if(v.summary.trim().length<2)throw new Error('Write a short summary.');
+     await db.rpc('nrs_log_conversation',{p_workspace:S.ws.id,p_opportunity:v.opp,p_quote:null,p_channel:v.channel,p_direction:v.dir,p_summary:v.summary,p_qualified:v.qualified,p_occurred:new Date().toISOString()});
+     await refresh();location.hash='pipeline';toast('Conversation logged.','good')})},'Log conversation')):null,
+   S.convs.length?h('ol',{class:'timeline mt'},...S.convs.slice(0,40).map(c=>{const o=S.opps.find(x=>x.id===c.opportunity_id);return h('li',{},h('div',{class:'tl-head'},h('strong',{},(o?o.name:'Prospect')+' · '+c.channel.replace('_',' ')+' · '+c.direction),h('time',{},fmt(c.occurred_at))),
+    h('p',{},c.summary),c.qualified?pill('qualified','st-live'):null)})):empty('No conversations logged yet. Messages are sent by you; log replies here so the workforce can learn.'))}
+ function buyers(){
+  const box=h('div',{},h('p',{class:'muted'},'Loading…'));
+  db.rpc('nrs_buyer_board',{}).then(rows=>box.replaceChildren(rows&&rows.length?h('div',{class:'stack'},...rows.map(b=>{const n=h('input',{maxlength:600,placeholder:'How you would help (optional)','aria-label':'Note'});
+   return h('article',{class:'obj'},h('div',{class:'obj-head'},h('div',{},h('h3',{},b.category[0].toUpperCase()+b.category.slice(1)+(b.location?' · '+b.location:'')),h('p',{class:'muted small'},fmt(b.created_at)+(b.budget_text?' · budget: '+b.budget_text:''))),b.interested?pill('You responded','st-live'):null),
+    h('p',{},b.description),!b.interested&&manager()?h('div',{class:'obj-foot'},n,h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('bi'+b.id,async()=>{await db.rpc('nrs_buyer_express_interest',{p_request:b.id,p_workspace:S.ws.id,p_note:n.value});toast('Interest sent to the platform. We introduce you if the buyer agrees.','good');render()})},'I can fulfill this')):null)}))
+   :empty('No approved buyer requests yet. Businesses submit them at '+site()+'buy/ and the platform reviews each one.'))).catch(e=>box.replaceChildren(empty(errMsg(e))));
+  return [head('Buyer requests','Real purchasing requests from businesses, reviewed by the platform before they appear. Buyer contact details are shared only by introduction.'),card(null,box)]}
+ function readinessCard(){
+  if(!S.ready||!S.ready.length)return null;const done=S.ready.filter(r=>r.ok).length;
+  return card('Commercial readiness: '+done+' of 12',h('p',{class:'muted small'},'Computed from your records. A step only turns green when the evidence exists.'),
+   h('ol',{class:'ready'},...S.ready.map(r=>h('li',{class:r.ok?'ok':''},h('i',{'aria-hidden':'true'},r.ok?'✓':String(r.n)),h('span',{},r.name,r.note&&!r.ok?h('small',{class:'muted'},' · '+r.note):null)))))}
+ const VIEWS={overview,executive,quotes,buyers,identity,offerings,workforce,opportunities,pipeline,orders,performance,intelligence,network:()=>network(false),membership,settings,
   support:()=>[head('Support'),card(null,h('p',{},'Email ',h('a',{href:'mailto:chayson@niterun.com?subject=NiteRun%20Services%20support'},'chayson@niterun.com'),'. Include your business name, never your password.'))]};
  async function render(){
   const [view,arg]=(location.hash.slice(1)||'overview').split('/');

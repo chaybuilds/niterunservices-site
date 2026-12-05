@@ -263,14 +263,14 @@ for(const service of SERVICES){
 const kit=platformKit({esc,href,icon});
 const platform=platformPages(kit,{href,esc,icon});
 for(const [path,html] of platform)await save(path,html);
-await save('assets/nrs-config.js','window.NRS_CONFIG='+JSON.stringify({url:SUPABASE.url,key:SUPABASE.key,worker:SUPABASE.url+'/functions/v1/nrs-research-worker',audit:SUPABASE.url+'/functions/v1/nrs-audit-worker'})+';\n');
-await save('robots.txt','User-agent: *\nAllow: /\nDisallow: /app/\nDisallow: /admin/\nSitemap: '+HOST+'/sitemap.xml\n');
-const sitemapRoutes=['/','/businesses/','/workforce/','/capabilities/','/wholesale/','/distribution/','/pricing/','/how-it-works/','/security/','/integrations/','/about/','/support/','/services/','/legal/terms/','/legal/privacy/','/local/','/privacy/',
+await save('assets/nrs-config.js','window.NRS_CONFIG='+JSON.stringify({url:SUPABASE.url,key:SUPABASE.key,worker:SUPABASE.url+'/functions/v1/nrs-research-worker',audit:SUPABASE.url+'/functions/v1/nrs-audit-worker',commerce:SUPABASE.url+'/functions/v1/nrs-commerce'})+';\n');
+await save('robots.txt','User-agent: *\nAllow: /\nDisallow: /app/\nDisallow: /admin/\nDisallow: /q/\nDisallow: /r/\nSitemap: '+HOST+'/sitemap.xml\n');
+const sitemapRoutes=['/','/businesses/','/workforce/','/capabilities/','/wholesale/','/distribution/','/pricing/','/how-it-works/','/security/','/integrations/','/about/','/support/','/services/','/buy/','/legal/terms/','/legal/privacy/','/local/','/privacy/',
  ...['digital-agency','commercial-distribution','ecommerce','brokerage','service-business','custom-business'].map(x=>'/businesses/'+x+'/'),...SERVICES.map(s=>'/services/'+s.slug+'/')];
 await save('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+sitemapRoutes.map(route=>'  <url><loc>'+canonical(route)+'</loc></url>').join('\n')+'\n</urlset>\n');
 await mkdir(join(DIST,'assets'),{recursive:true});
 await copyFile(resolve('assets/site.css'),join(DIST,'assets','site.css'));
 await copyFile(resolve('assets/site.js'),join(DIST,'assets','site.js'));
 await copyFile(resolve('assets/favicon.svg'),join(DIST,'assets','favicon.svg'));
-for(const f of ['platform.css','nrs-client.js','auth.js','app.js','admin.js'])await copyFile(resolve('assets/'+f),join(DIST,'assets',f));
+for(const f of ['platform.css','nrs-client.js','auth.js','app.js','admin.js','commerce.js'])await copyFile(resolve('assets/'+f),join(DIST,'assets',f));
 console.log(JSON.stringify({status:'BUILT',platformPages:platform.length,localPages:4+SERVICES.length*(1+CITIES.length),totalRoutes:SERVICES.length*CITIES.length,generatedDirectory:DIST,quoteEndpoint:API}));

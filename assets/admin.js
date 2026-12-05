@@ -14,7 +14,7 @@
   const user=await auth.user();if(!user){location.replace(BASE+'login/');return}
   const adm=await db.select('nrs_admins','user_id=eq.'+user.id+'&select=user_id');
   if(!adm.length){root.replaceChildren(h('div',{class:'app-loading'},h('h1',{},'Not authorized'),h('p',{},'The control center is for platform administrators.'),h('a',{class:'btn btn-primary',href:BASE+'app/'},'Go to your dashboard')));return}
-  const [ctl,ws,runs,audit,defs,caps,apps,orders]=await Promise.all([db.select('nrs_controls','id=eq.1&select=*'),db.select('nrs_workspaces','select=*&order=created_at.desc&limit=200'),
+  const [buyers,tasks,pays,ctl,ws,runs,audit,defs,caps,apps,orders]=await Promise.all([db.select('nrs_buyer_requests','select=*&order=created_at.desc&limit=100'),db.select('nrs_tasks','select=*&order=created_at.desc&limit=60'),db.select('nrs_payment_events','select=*&order=received_at.desc&limit=30'),db.select('nrs_controls','id=eq.1&select=*'),db.select('nrs_workspaces','select=*&order=created_at.desc&limit=200'),
    db.select('nrs_workflow_runs','select=*&order=created_at.desc&limit=50'),db.select('nrs_audit_events','select=*&order=id.desc&limit=60'),db.select('nrs_service_definitions','select=id,name,availability,version'),
    db.select('nrs_capabilities','select=*&order=department.asc,id.asc'),db.select('nrs_partner_applications','select=*&order=created_at.desc&limit=100'),db.select('nrs_orders','select=id,workspace_id,item_id,client_name,status,created_at&order=created_at.desc&limit=50')]);
   const MAT=['planned','in_development','implemented','tested','commercially_available','independently_verified'];
@@ -39,6 +39,18 @@
    h('section',{class:'panel'},h('h2',{},'Capability maturity'),h('p',{class:'muted'},'Commercially available and independently verified require written evidence. Every change is audited.'),h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Capability','Maturity','Evidence',''].map(t=>h('th',{},t)))),h('tbody',{},...caps.map(capRow))))),
    h('section',{class:'panel'},h('h2',{},'Partner applications (',String(apps.length),')'),apps.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Company','Offer','Commission','Contact','Status'].map(t=>h('th',{},t)))),
     h('tbody',{},...apps.map(a=>h('tr',{},h('td',{},a.company,h('div',{class:'muted small'},a.website)),h('td',{class:'wrapcell'},a.offer),h('td',{},a.proposed_commission),h('td',{},a.contact_email),h('td',{},pill(a.status,'st-dev'))))))):h('p',{class:'empty'},'No applications yet.')),
+   h('section',{class:'panel'},h('h2',{},'Buyer requests (',String(buyers.length),')'),h('p',{class:'muted'},'Approve only real, specific purchasing requests. Approved requests are shown to operators without contact details.'),
+    buyers.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Received','Company','Need','Budget','Status',''].map(t=>h('th',{},t)))),
+     h('tbody',{},...buyers.map(b=>h('tr',{},h('td',{},fmt(b.created_at)),h('td',{},b.company,h('div',{class:'muted small'},b.contact_name+' · '+b.contact_email)),h('td',{class:'wrapcell'},b.category+': '+b.description),
+      h('td',{},b.budget_text||'—'),h('td',{},pill(b.status,b.status==='approved'?'st-live':'st-dev')),
+      h('td',{},...['approved','declined','matched','fulfilled'].filter(x=>x!==b.status).map(x=>h('button',{class:'linklike',type:'button',onclick:async()=>{try{await db.rpc('nrs_admin_review_buyer_request',{p_request:b.id,p_status:x});render()}catch(e){msg(e.message,'error')}}},x))))))))
+    :h('p',{class:'empty'},'No buyer requests yet.')),
+   h('section',{class:'panel'},h('h2',{},'AI executive tasks'),tasks.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Created','Business','Task','Status','Attempts','Error'].map(t=>h('th',{},t)))),
+    h('tbody',{},...tasks.map(t=>{const w=ws.find(x=>x.id===t.workspace_id);return h('tr',{},h('td',{},fmt(t.created_at)),h('td',{},w?w.name:'—'),h('td',{},t.title),h('td',{},pill(t.status,cls[t.status]||(t.status==='open'?'st-dev':'st-plan'))),h('td',{},t.attempts+'/'+t.max_attempts),h('td',{class:'wrapcell'},t.error||''))}))))
+    :h('p',{class:'empty'},'No tasks yet.')),
+   h('section',{class:'panel'},h('h2',{},'Payment events (Stripe webhook)'),pays.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Received','Event','Type','Mode','Outcome'].map(t=>h('th',{},t)))),
+    h('tbody',{},...pays.map(p=>h('tr',{},h('td',{},fmt(p.received_at)),h('td',{},h('code',{},p.event_id)),h('td',{},p.type),h('td',{},p.livemode?pill('live','st-bad'):pill('test','st-plan')),h('td',{},p.outcome||'—'))))))
+    :h('p',{class:'empty'},'No payment events received yet.')),
    h('section',{class:'panel'},h('h2',{},'Recent production orders'),orders.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Created','Business','Item','Client','Status'].map(t=>h('th',{},t)))),
     h('tbody',{},...orders.map(o=>{const w=ws.find(x=>x.id===o.workspace_id);return h('tr',{},h('td',{},fmt(o.created_at)),h('td',{},w?w.name:'—'),h('td',{},o.item_id),h('td',{},o.client_name),h('td',{},pill(o.status,cls[o.status]||'st-plan')))})))):h('p',{class:'empty'},'No orders yet.')),
    h('section',{class:'panel'},h('h2',{},'Workspaces (',String(ws.length),')'),ws.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Name','Created','State',''].map(t=>h('th',{},t)))),

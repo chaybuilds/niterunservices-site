@@ -48,3 +48,14 @@ test('both copies of the SSRF guard behave identically',()=>{
  for(const u of ['example.com','http://localhost','http://10.0.0.1','http://[::1]','http://ex.com:8080','https://ex.com/a','http://x.local','ftp://x.com',null])
   assert.equal(String(guardA(u)),String(guardB(u)),String(u));
 });
+import {qaReport} from '../supabase/functions/nrs-audit-worker/audit-logic.ts';
+test('QA passes a complete report and blocks an incomplete one',()=>{
+ const r=analyze({...base,final_url:'http://ex.com/',ms:5200,html:bad});
+ const rep={client_name:'Ex Dental',url:'https://ex.com/',score:r.score,findings:r.findings,recommendations:recommend(r.findings),method:'Automated checks of the public homepage, robots.txt and sitemap.xml.'};
+ const ok=qaReport(rep);assert.equal(ok.passed,true,JSON.stringify(ok.checks.filter(c=>!c.ok)));
+ const bad1=qaReport({...rep,client_name:'',findings:[]});assert.equal(bad1.passed,false);
+ assert.ok(bad1.checks.find(c=>c.id==='client_named'&&!c.ok));
+ const down=analyze({...base,status:null,final_url:null,html:'',error:'timeout'});
+ assert.equal(qaReport({...rep,score:down.score,findings:down.findings,recommendations:[]}).passed,true);
+ assert.equal(qaReport({...rep,score:97,findings:down.findings}).passed,false);
+});
