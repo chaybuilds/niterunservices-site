@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {normalizeRequest,sourceFromSearch,rankMarkets,marketDecision,CHANNEL_ACTIONS} from '../assets/growth-intelligence.mjs';
+import {normalizeRequest,sourceFromSearch,rankMarkets,marketDecision,CHANNEL_ACTIONS,operatingBlueprint} from '../assets/growth-intelligence.mjs';
 const key='11111111-1111-4111-8111-111111111111';
 const request={category:'cleaning',city:' Wilmington ',state:'nc',zip:'28401',need:'Recurring cleaning every two weeks',name:'Test Person',email:'TEST@example.test',timing:'week',cadence:'recurring',source:'google_maps',consent:true,trap:''};
 test('request validation and explicit consent',()=>{
@@ -24,4 +24,11 @@ test('low evidence markets prompt validation and not expansion',()=>{
  assert.equal(marketDecision({requests:2,qualified:0,unreviewed:2}).phase,'review');
  assert.equal(marketDecision({requests:0}).phase,'observe');
  assert.equal(marketDecision({requests:6,qualified:5}).phase,'design');
+});
+
+test('operating blueprints target reviewed uncovered ZIPs only and never enable a launch',()=>{
+ const row={category:'lawn',city:'wilmington',state:'NC',qualified:5,uncovered_qualified:3,qualified_recurring:2};
+ const zips=[{category:'lawn',city:'wilmington',state:'NC',zip:'28401',qualified:3,configured_coverage:false},{category:'lawn',city:'wilmington',state:'NC',zip:'28402',qualified:1,configured_coverage:true},{category:'cleaning',city:'wilmington',state:'NC',zip:'28403',qualified:5,configured_coverage:false}];
+ const b=operatingBlueprint(row,zips);assert.deepEqual(b.targetZips,['28401']);assert.equal(b.status,'Investigation candidate');assert.match(b.supply,/Equipped providers/);assert.equal(b.launchAuthorized,false);
+ assert.equal(operatingBlueprint({...row,qualified:1},zips).status,'Collect and validate demand');
 });
