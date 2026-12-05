@@ -263,7 +263,7 @@ export function platformPages(kit,{href,esc,icon}){
   <h2>Partner applications</h2><p>Partner applications store company details and a contact email for review.</p>
   <h2>Use</h2><p>To run the features you authorize, show evidence, secure the platform and provide support. We do not sell data. Platform administrators can view workspace records to operate and secure the service.</p>
   <h2>Retention and deletion</h2><p>Records are kept while your account is active. Email us to delete your workspace.</p>
-  <h2>Local service requests</h2><p>Requests through our North Carolina local intake follow <a href="../../privacy/">that intake’s privacy notice</a>.</p>`);
+  <h2>Universal service requests</h2><p>When you submit a request from our homepage, we collect your name, email, service description, city, state, ZIP code, timing, frequency, selected acquisition source and consent timestamp. NiteRun Services uses these details to review your request and contact you about it. Platform administrators can review submissions; market planning uses aggregate counts. Submitting is not a marketing subscription, a booking or a payment. Do not submit exact addresses, access codes or sensitive information. Contact us at the address above to request access, correction or deletion, subject to applicable retention requirements.</p><h2>Local service requests</h2><p>Requests through our North Carolina local intake follow <a href="../../privacy/">that intake’s privacy notice</a>.</p>`);
 
  add('services/index.html',{title:'Services',route:'/services/',depth:1,desc:'Wholesale production services and local home services.',
   content:hero('SERVICES','Two kinds<br><em>of services.</em>','Pick the one you are here for.')+
