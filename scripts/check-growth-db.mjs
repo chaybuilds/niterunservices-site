@@ -33,7 +33,7 @@ try{
  `);
  await db.exec(await readFile('supabase/migrations/20261205231043_nrs_service_demand_density.sql','utf8'));
  await role('anon');assert.equal(await submit(1),true);assert.equal(await submit(1),true);assert.equal(await submit(2),true);
- await assert.rejects(()=>submit(3,{consent:false}));await assert.rejects(()=>submit(4,{trap:'bot'}));await assert.rejects(()=>submit(5,{category:'invalid'}));await assert.rejects(()=>submit(6,{zip:'123456'}));
+ await assert.rejects(()=>submit(1,{email:'different@example.test'}));await assert.rejects(()=>submit(3,{consent:false}));await assert.rejects(()=>submit(4,{trap:'bot'}));await assert.rejects(()=>submit(5,{category:'invalid'}));await assert.rejects(()=>submit(6,{zip:'123456'}));
  await assert.rejects(()=>q('select * from public.nrs_service_demand'));await assert.rejects(()=>q('select public.nrs_growth_density()'));
  assert.equal(await submit(7,{category:'lawn',zip:'28403',need:'Weekly lawn mowing at my home'}),true);
  assert.equal(await submit(8,{category:'cleaning',zip:'28403',need:'Deep cleaning requested outside coverage'}),true);
@@ -52,6 +52,7 @@ try{
  assert.equal(cleaning.active_storefronts,1);assert.equal(cleaning.active_providers,2);assert.equal(cleaning.providers_with_current_docs,1);
  assert.equal(cleaning.processor_paid_records,1);assert.equal(cleaning.manually_collected_records,1);assert.equal(cleaning.active_recurring_plans,1);
  assert.equal(lawn.requests,1);assert.equal(lawn.qualified,1);assert.equal(lawn.active_storefronts,0);assert.equal(lawn.uncovered_requests,1);
+ assert.equal(result.zips.length,3);assert.equal(result.zips.find(z=>z.category==='cleaning'&&z.zip==='28401').configured_coverage,true);assert.equal(result.zips.find(z=>z.category==='cleaning'&&z.zip==='28403').configured_coverage,false);
  assert.equal(result.channels[0].requests,3);assert.equal(result.channels[0].qualified,2);
  assert.ok(!JSON.stringify(result).includes('fixture@example.test'));
  await assert.rejects(()=>q("update public.nrs_service_demand set request_text='changed'"));
