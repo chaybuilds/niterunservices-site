@@ -2,7 +2,7 @@
 (async function(){
  const root=document.querySelector('[data-growth-admin]');if(!root)return;
  const {auth,db}=window.NRS;
- const {SERVICE_LABELS,SOURCE_LABELS,CHANNEL_ACTIONS,rankMarkets}=await import('./growth-intelligence.mjs');
+ const {SERVICE_LABELS,SOURCE_LABELS,CHANNEL_ACTIONS,rankMarkets,operatingBlueprint}=await import('./growth-intelligence.mjs');
  const h=(tag,attrs,...kids)=>{const el=document.createElement(tag);for(const [k,v] of Object.entries(attrs||{})){if(v==null||v===false)continue;if(k==='class')el.className=v;else if(k.startsWith('on'))el.addEventListener(k.slice(2),v);else el.setAttribute(k,v===true?'':v)}for(const x of kids.flat()){if(x==null||x===false)continue;el.append(x instanceof Node?x:document.createTextNode(String(x)))}return el};
  const fmt=t=>t?new Date(t).toLocaleString():'—';
  const label=(city,state)=>city.replace(/\b\w/g,c=>c.toUpperCase())+', '+state;
@@ -20,6 +20,8 @@
    const [snapshot,queue]=await Promise.all([db.rpc('nrs_growth_density',{}),db.select('nrs_service_demand','select=id,category,city,state,zip,request_text,contact_name,contact_email,timing,cadence,source,status,created_at,review_note&status=in.(submitted,qualified)&order=created_at.desc&limit=100')]);
    if(g!==generation)return;
    const markets=rankMarkets(snapshot.markets),channels=Array.isArray(snapshot.channels)?snapshot.channels:[];
+   const zips=Array.isArray(snapshot.zips)?snapshot.zips:[];
+   const blueprints=markets.map(r=>operatingBlueprint(r,zips));
    const total=k=>markets.reduce((sum,r)=>sum+Number(r[k]||0),0);
    const stat=(v,t)=>h('div',{class:'obj'},h('h2',{},v),p(t,'muted small'));
    const sourceRows=channels.map(c=>h('tr',{},cell(SOURCE_LABELS[c.source]||'Other'),cell(c.requests),cell(c.qualified)));
@@ -41,6 +43,10 @@
     h('div',{class:'grid2'},stat(total('requests'),'Customer-reported requests (not bookings)'),stat(total('qualified'),'Admin-reviewed qualified requests'),stat(total('uncovered_requests'),'Requests outside recorded ZIP coverage'),stat(total('providers_with_current_docs'),'Active providers with current recorded documents')),
     panel('City × service density',p('All recent request aggregates plus active, unpaused storefronts. ZIP coverage is configured, not proven availability. Inactive QA storefronts are excluded. Paid-status records are not an independent bank reconciliation.'),
      markets.length?table(['Market','Service','Requests / qualified','Uncovered / qualified','Storefronts','Document-ready / active providers','Recurring plans','Processor-paid / manual collection records','Recommended next action'],marketRows):p('No market observations yet.')),
+    panel('ZIP demand concentration',p('Reported location and configured coverage only; validate actual addresses and provider availability before offering service.'),
+     zips.length?table(['Market','Service','ZIP','Requests','Qualified','Recurring qualified','Configured coverage'],zips.map(z=>h('tr',{},cell(label(z.city,z.state)),cell(SERVICE_LABELS[z.category]),cell(z.zip),cell(z.requests),cell(z.qualified),cell(z.qualified_recurring),cell(z.configured_coverage?'Configured — verify':'Not configured')))):p('No ZIP-level requests yet.')),
+    panel('Operating model investigations',p('Generated planning drafts, not live enterprises or offers. Five reviewed inquiries is an initial investigation threshold; no automatic launch.'),
+     blueprints.length?h('div',{class:'stack'},...blueprints.map(b=>h('article',{class:'obj'},h('h3',{},b.title),h('span',{class:'st st-plan'},b.status),p(b.observations),h('details',{},h('summary',{},'Operating model blueprint'),h('dl',{},...Object.entries({'Target uncovered ZIPs':b.targetZips.join(', ')||'None supported by reviewed demand','Service scope':b.offer,'Provider model':b.supply,'Quality standard':b.quality,'Pilot experiment':b.experiment,'Unit economics':b.economics,'Acceptance gates':b.acceptance}).flatMap(([k,v])=>[h('dt',{},k),h('dd',{},v)])))))):p('No observed markets to investigate yet.')),
     panel('Demand acquisition channels',p('Self-reported or tagged-link attribution, not independently verified. Do not use these counts as conversion rates without session and booking linkage.'),
      channels.length?table(['Channel','Requests','Qualified'],sourceRows):p('No intake attribution yet.'),
      h('div',{class:'stack'},...CHANNEL_ACTIONS.map(c=>h('article',{class:'obj'},h('h3',{},c.label),p(c.action),p('Measure: '+c.metric,'small muted'),h('a',{href:'../../'+c.route+'#request',target:'_blank',rel:'noopener noreferrer'},'Tagged request link'))))),
