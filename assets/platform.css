@@ -227,3 +227,14 @@ code{font-size:12px;background:#eef2ec;padding:2px 6px;border-radius:6px}
 .venture-view .table-wrap{min-width:0;max-width:100%}
 .venture-view .onb-svc>div{min-width:0;overflow-wrap:anywhere}
 .venture-view .onb-svc input{flex-shrink:0}
+
+/* Marketplace uses the existing cards, status pills, and buttons; only responsive layout is added. */
+.market-card .obj-head{flex-wrap:wrap;align-items:flex-start}
+.market-card .obj-head>div{min-width:0;overflow-wrap:anywhere;flex:1 1 180px}
+.market-card .obj-foot{min-width:0;max-width:100%}
+.market-card .obj-foot details{min-width:0;width:100%}
+.market-filters>*{flex:1 1 180px;min-width:0;max-width:100%}
+.venture-view .obj-head>div{min-width:0;overflow-wrap:anywhere}
+.venture-view .btn{max-width:100%;white-space:normal;text-align:center}
+.venture-view .kpi{min-width:0;overflow-wrap:anywhere}
+@media(max-width:560px){.venture-view .obj-head{flex-wrap:wrap}.market-filters>*{flex-basis:100%}}
