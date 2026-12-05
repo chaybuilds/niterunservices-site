@@ -65,7 +65,7 @@ try{
  await cmd('Emulation.setDeviceMetricsOverride',{width:1440,height:920,deviceScaleFactor:1,mobile:false});
  await cmd('Page.navigate',{url:origin+'/app/#offer-studio'});await ready('Offer studio');
  await type('Package name','Fixture Growth Package');
- await evalJS('document.querySelector("[aria-label=\"Select Website maintenance\"]").click()');
+ await evalJS('document.querySelector('+JSON.stringify('[aria-label="Select Website maintenance"]')+').click()');
  await clickButton('Use suggested prices');
  await type('Other one-time costs','10.00');
  assert.ok(await evalJS('document.body.textContent.includes("Monthly economics")&&document.body.textContent.includes("not open for fulfillment")&&document.body.textContent.includes("$65.96")'));
@@ -73,7 +73,7 @@ try{
  assert.ok(await evalJS('document.body.textContent.includes("Draft saved on this browser")'));
  await width(390);await width(1440);
  await cmd('Page.reload',{ignoreCache:true});await ready('Offer studio');
- assert.equal(await evalJS('document.querySelector("[aria-label=\"Package name\"]").value'),'Fixture Growth Package');
+ assert.equal(await evalJS('document.querySelector('+JSON.stringify('[aria-label="Package name"]')+').value'),'Fixture Growth Package');
  await evalJS('location.hash="acquisition"');await ready('Customer acquisition');
  assert.ok(await evalJS('document.body.textContent.includes("Payment needs reconciliation")&&document.body.textContent.includes("Fixture Dental")'));
  await type('Search prospects','Bakery');
@@ -81,7 +81,7 @@ try{
  await clickButton('Qualify');
  await until(()=>evalJS('window.fixtureCalls?.length===1&&document.querySelector(".app-main")?.textContent.includes("Qualified")'),'qualification');
  assert.deepEqual(await evalJS('window.fixtureCalls'),[['nrs_set_opportunity_status',{p_opportunity:'opp-two',p_status:'qualified'}]]);
- await evalJS('(()=>{const s=document.querySelector("[aria-label=\"Acquisition stage\"]");s.value="qualified";s.dispatchEvent(new Event("change",{bubbles:true}));return true})()');
+ await evalJS('(()=>{const s=document.querySelector('+JSON.stringify('[aria-label="Acquisition stage"]')+');s.value="qualified";s.dispatchEvent(new Event("change",{bubbles:true}));return true})()');
  assert.equal(await evalJS('document.querySelectorAll(".opps tbody tr").length'),1);
  await width(390);await width(1440);
  assert.deepEqual(errors,[]);
