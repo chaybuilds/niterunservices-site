@@ -1,0 +1,92 @@
+// Optional isolated real-browser acceptance test. Run npm run build first, then:
+// NRS_BROWSER=/path/to/chromium node scripts/check-entrepreneurship-browser.mjs
+// All auth, records and RPCs are local fixtures; no production requests.
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {readFile,mkdtemp,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {spawn} from 'node:child_process';
+const browser=process.env.NRS_BROWSER;
+if(!browser)throw new Error('Set NRS_BROWSER to the local Chromium or Edge executable.');
+const user='fixture-user',ws='fixture-business',row=v=>({workspace_id:ws,...v});
+const catalog=JSON.parse(await readFile('platform/catalog.json','utf8'));
+const defs=JSON.parse(await readFile('platform/service-definitions.json','utf8'));
+const data={
+ nrs_service_definitions:defs.map(d=>({id:d.id,name:d.name,definition:d,availability:d.availability})),
+ nrs_catalog_items:catalog,nrs_capabilities:[],nrs_distribution_offers:[],nrs_memberships:[{workspace_id:ws,role:'owner'}],nrs_admins:[],nrs_partner_applications:[],
+ nrs_workspaces:[{id:ws,name:'Fixture Agency',paused:false,created_at:'2026-01-01'}],
+ nrs_business_profiles:[row({brand_name:'Fixture Agency',business_type:'digital-agency',target_markets:[]})],
+ nrs_service_instances:[row({id:'fixture-inst',status:'active',service_id:'digital-agency',automation_mode:'supervised',service_version:1})],
+ nrs_objectives:[row({id:'fixture-obj',instance_id:'fixture-inst',title:'Discover customers',metric:'qualified_opportunities',target_value:3,status:'active',icp:{industry:'dentists',city:'Wilmington',state:'NC',radius_km:10},offer:'Website audit for local businesses'})],
+ nrs_workflow_runs:[],nrs_opportunities:[row({id:'opp-one',name:'Fixture Dental',status:'qualified',score:88,website:'https://example.com',website_verified:true,evidence_id:'ev1'}),row({id:'opp-two',name:'Fixture Bakery',status:'new',score:60})],
+ nrs_approvals:[row({opportunity_id:'opp-one',status:'approved'})],nrs_audit_events:[],nrs_controls:[{global_execution_enabled:true}],
+ nrs_offerings:[row({source:'wholesale',item_id:'website-audit',active:true,retail_cents:12900})],nrs_orders:[row({id:'order-one',opportunity_id:'opp-one',status:'delivered',deliverable_id:'fixture-doc'})],
+ nrs_financial_entries:[row({order_id:'order-one',kind:'revenue',verification:'reported',amount_cents:12900})],nrs_proposals:[]
+};
+const mock='const data='+JSON.stringify(data)+'; window.fixtureCalls=[]; window.NRS={auth:{user:async()=>({id:'+JSON.stringify(user)+',email:"fixture@example.test"})},db:{select:async(t,q)=>structuredClone(data[t]||[]),rpc:async(n,a)=>{window.fixtureCalls.push([n,a]);if(n!=="nrs_set_opportunity_status")throw Error("Unexpected fixture mutation "+n);const o=data.nrs_opportunities.find(x=>x.id===a.p_opportunity);if(!o||a.p_status!=="qualified")throw Error("Unexpected qualification");o.status=a.p_status;return null;}},newKey:()=>"fixture-key",runWorker:()=>{throw Error("Unexpected worker")},runAudit:()=>{throw Error("Unexpected audit")}};';
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.woff2':'font/woff2'};
+const {extname}=await import('node:path');
+const server=createServer(async(req,res)=>{
+ try{
+  const path=new URL(req.url,'http://localhost').pathname;
+  res.setHeader('Content-Security-Policy',"default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'");
+  res.setHeader('Cache-Control','no-store');
+  if(path==='/assets/nrs-config.js'){res.setHeader('Content-Type',types['.js']);res.end('// fixture: no production config');return}
+  if(path==='/assets/nrs-client.js'){res.setHeader('Content-Type',types['.js']);res.end(mock);return}
+  if(path!=='/app/'&&!/^\/assets\/[a-zA-Z0-9_.-]+$/.test(path)){res.writeHead(404);res.end();return}
+  const file=resolve('dist',path==='/app/'?'app/index.html':path.slice(1));
+  res.setHeader('Content-Type',types[extname(file)]||'application/octet-stream');
+  res.end(await readFile(file));
+ }catch{res.writeHead(404);res.end()}
+});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const origin='http://127.0.0.1:'+server.address().port;
+const dir=await mkdtemp(join(tmpdir(),'nrs-fixture-browser-'));
+const child=spawn(browser,['--headless=new','--disable-gpu','--no-first-run','--no-default-browser-check','--disable-background-networking','--remote-debugging-port=0','--user-data-dir='+dir,'about:blank'],{stdio:'ignore',windowsHide:true});
+let spawnError;child.on('error',e=>spawnError=e);
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function until(fn,label,timeout=10000){const start=Date.now();while(Date.now()-start<timeout){if(spawnError)throw spawnError;const value=await fn();if(value)return value;await sleep(120)}throw new Error('Timed out: '+label);}
+let socket;
+try{
+ const port=await until(async()=>{try{return Number((await readFile(join(dir,'DevToolsActivePort'),'utf8')).split(/\r?\n/)[0])||null}catch{return null}},'browser debugging port');
+ const target=await until(async()=>{try{return (await (await fetch('http://127.0.0.1:'+port+'/json/list')).json()).find(x=>x.type==='page')?.webSocketDebuggerUrl}catch{return null}},'page target');
+ socket=new WebSocket(target);
+ await new Promise((res,rej)=>{socket.addEventListener('open',res,{once:true});socket.addEventListener('error',rej,{once:true})});
+ let serial=0;const waiting=new Map(),errors=[];
+ socket.addEventListener('message',e=>{const v=JSON.parse(e.data);if(v.method==='Runtime.exceptionThrown')errors.push(v.params.exceptionDetails?.exception?.description||v.params.exceptionDetails?.text);if(v.id&&waiting.has(v.id)){const p=waiting.get(v.id);waiting.delete(v.id);v.error?p.reject(new Error(v.error.message)):p.resolve(v.result)}});
+ const cmd=(method,params={})=>new Promise((resolve,reject)=>{const id=++serial;waiting.set(id,{resolve,reject});socket.send(JSON.stringify({id,method,params}));setTimeout(()=>{if(waiting.delete(id))reject(new Error('CDP timeout '+method))},12000).unref()});
+ const evalJS=async expression=>{const r=await cmd('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});if(r.exceptionDetails)throw Error(r.exceptionDetails.exception?.description||r.exceptionDetails.text);return r.result.value;};
+ const ready=label=>until(()=>evalJS('document.querySelector(".app-main h1")?.textContent === '+JSON.stringify(label)),label);
+ const type=(label,value)=>evalJS('(()=>{const x=document.querySelector('+JSON.stringify('[aria-label="'+label+'"]')+');if(!x)throw Error("Missing input");x.value='+JSON.stringify(value)+';x.dispatchEvent(new Event("input",{bubbles:true}));return true})()');
+ const clickButton=text=>evalJS('(()=>{const x=[...document.querySelectorAll("button")].find(x=>x.textContent.trim()==='+JSON.stringify(text)+');if(!x||x.disabled)throw Error("Missing or disabled button");x.click();return true})()');
+ const width=async w=>{await cmd('Emulation.setDeviceMetricsOverride',{width:w,height:920,deviceScaleFactor:1,mobile:false});await sleep(160);const m=await evalJS('({width:innerWidth,scroll:document.documentElement.scrollWidth})');assert.equal(m.width,w);assert.ok(m.scroll<=w+2,'page overflow at '+w+'px: '+m.scroll);return m;};
+ await cmd('Runtime.enable');await cmd('Page.enable');
+ await cmd('Emulation.setDeviceMetricsOverride',{width:1440,height:920,deviceScaleFactor:1,mobile:false});
+ await cmd('Page.navigate',{url:origin+'/app/#offer-studio'});await ready('Offer studio');
+ await type('Package name','Fixture Growth Package');
+ await evalJS('document.querySelector("[aria-label=\"Select Website maintenance\"]").click()');
+ await clickButton('Use suggested prices');
+ await type('Other one-time costs','10.00');
+ assert.ok(await evalJS('document.body.textContent.includes("Monthly economics")&&document.body.textContent.includes("not open for fulfillment")&&document.body.textContent.includes("$65.96")'));
+ await clickButton('Save draft on this device');
+ assert.ok(await evalJS('document.body.textContent.includes("Draft saved on this browser")'));
+ await width(390);await width(1440);
+ await cmd('Page.reload',{ignoreCache:true});await ready('Offer studio');
+ assert.equal(await evalJS('document.querySelector("[aria-label=\"Package name\"]").value'),'Fixture Growth Package');
+ await evalJS('location.hash="acquisition"');await ready('Customer acquisition');
+ assert.ok(await evalJS('document.body.textContent.includes("Payment needs reconciliation")&&document.body.textContent.includes("Fixture Dental")'));
+ await type('Search prospects','Bakery');
+ assert.equal(await evalJS('document.querySelectorAll(".opps tbody tr").length'),1);
+ await clickButton('Qualify');
+ await until(()=>evalJS('window.fixtureCalls?.length===1&&document.querySelector(".app-main")?.textContent.includes("Qualified")'),'qualification');
+ assert.deepEqual(await evalJS('window.fixtureCalls'),[['nrs_set_opportunity_status',{p_opportunity:'opp-two',p_status:'qualified'}]]);
+ await evalJS('(()=>{const s=document.querySelector("[aria-label=\"Acquisition stage\"]");s.value="qualified";s.dispatchEvent(new Event("change",{bubbles:true}));return true})()');
+ assert.equal(await evalJS('document.querySelectorAll(".opps tbody tr").length'),1);
+ await width(390);await width(1440);
+ assert.deepEqual(errors,[]);
+ console.log(JSON.stringify({ok:true,mode:'isolated fixture',pages:['Offer studio','Customer acquisition'],viewports:[390,1440],draftPersistence:true,qualificationRPCFixture:true,externalActions:0,runtimeErrors:errors.length}));
+}finally{
+ socket?.close();child.kill();await new Promise(r=>server.close(r));
+ await sleep(250);await rm(dir,{recursive:true,force:true,maxRetries:3,retryDelay:200}).catch(()=>{});
+}
