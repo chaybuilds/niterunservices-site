@@ -89,6 +89,7 @@ export async function businessOperationsView({workspace,role,db,h,rerender,guard
     ['review','escalated'].includes(t.state)?button('Reject / return','reject'+t.id,action('reject_task')):null,
     t.state==='queued'?button('Cancel task','cancel'+t.id,action('cancel_task')):null)):null);
  });
+ let extra=[];try{const [{intelligencePanels},{acquisitionPanel}]=await Promise.all([import('./bo-intelligence.mjs'),import('./bo-acquisition.mjs')]);const shared={workspace,db,h,rerender,guard,contracts,tasks};const [intel,acq]=await Promise.all([intelligencePanels(shared),acquisitionPanel(shared)]);extra=[...intel,acq]}catch{extra=[panel('Intelligence extensions',p('The new intelligence modules are unavailable for this session. Existing internal operations remain available.'))]}
  return [
  h('div',{class:'page-head'},h('div',{},h('h1',{},'Managed business operations'),p('AI-first back-office enterprise · Internal pilot'))),
  h('div',{class:'kpis'},metric(econ.active,'Active authorization records'),metric(money(econ.plannedFees),'Planned monthly fees (not revenue)'),metric(money(econ.plannedFees-econ.plannedCost),'Planned direct contribution'),metric(tasks.filter(t=>t.state==='queued').length,'Queued work (recent)'),metric(tasks.filter(t=>['review','escalated'].includes(t.state)).length,'Needs review (recent)')),
@@ -96,6 +97,7 @@ export async function businessOperationsView({workspace,role,db,h,rerender,guard
  panel('Client contracts',p('Plans are operator-entered assumptions, not paid contracts. Latest 100 records.'),create,...contractRows),
  panel('Incoming work',taskForm),
  panel('Quality and work queue',p('Latest 100 tasks. Accepting means internal QA acceptance, not customer delivery, payment or approval.'),...(rows.length?rows:[p('No work queued yet.')])),
- panel('Activity receipts',p('Append-only internal evidence. Zero model calls and external actions in this database runtime.'),...(receipts.length?receipts.map(r=>h('div',{class:'row'},h('span',{},r.action),p(format(r.observed_at),'small muted'))):[p('No receipts yet.')]))
+ ...extra,
+ panel('Activity receipts',p('Append-only internal evidence. Zero model calls and external actions in the v1 database runtime.'),...(receipts.length?receipts.map(r=>h('div',{class:'row'},h('span',{},r.action),p(format(r.observed_at),'small muted'))):[p('No receipts yet.')]))
  ];
 }
