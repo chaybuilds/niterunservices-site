@@ -32,6 +32,8 @@ try{
  INSERT INTO public.nrs_visits VALUES ('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',current_date,'paid','pi_fixture',12900,NULL),('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',current_date,'collected',NULL,12900,NULL),('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',current_date,'paid','pi_qa',99999,NULL);
  `);
  await db.exec(await readFile('supabase/migrations/20261205231043_nrs_service_demand_density.sql','utf8'));
+ await db.exec('REVOKE SELECT ON public.nrs_providers,public.nrs_plans,public.nrs_visits FROM authenticated');
+ await db.exec(await readFile('supabase/migrations/20261205231601_nrs_growth_private_aggregate.sql','utf8'));
  await role('anon');assert.equal(await submit(1),true);assert.equal(await submit(1),true);assert.equal(await submit(2),true);
  await assert.rejects(()=>submit(1,{email:'different@example.test'}));await assert.rejects(()=>submit(3,{consent:false}));await assert.rejects(()=>submit(4,{trap:'bot'}));await assert.rejects(()=>submit(5,{category:'invalid'}));await assert.rejects(()=>submit(6,{zip:'123456'}));
  await assert.rejects(()=>q('select * from public.nrs_service_demand'));await assert.rejects(()=>q('select public.nrs_growth_density()'));
@@ -39,7 +41,7 @@ try{
  assert.equal(await submit(8,{category:'cleaning',zip:'28403',need:'Deep cleaning requested outside coverage'}),true);
  await assert.rejects(()=>submit(9,{category:'other',need:'A different service is needed'}));
  await role('authenticated',member);assert.equal(Number(await val('select count(*) from public.nrs_service_demand')),0);await assert.rejects(()=>q('select public.nrs_growth_density()'));await assert.rejects(()=>q("select public.nrs_review_service_demand($1,'qualified','confirmed')",[key(1)]));
- await role('authenticated',admin);assert.equal(Number(await val('select count(*) from public.nrs_service_demand')),3);
+ await role('authenticated',admin);await assert.rejects(()=>q('select * from public.nrs_providers'));await assert.rejects(()=>q('select * from public.nrs_visits'));assert.equal(Number(await val('select count(*) from public.nrs_service_demand')),3);
  const id=await val("select id from public.nrs_service_demand where category='lawn'");
  await assert.rejects(()=>q("select public.nrs_review_service_demand($1,'qualified','x')",[id]));
  assert.equal(await val("select public.nrs_review_service_demand($1,'qualified','Confirmed interest manually')",[id]),true);
