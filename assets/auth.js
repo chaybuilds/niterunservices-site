@@ -4,7 +4,8 @@
  const mode=card.dataset.auth;const form=card.querySelector('[data-auth-form]');const status=card.querySelector('.form-status');
  const say=(kind,msg)=>{status.className='form-status '+kind;status.textContent=msg};
  const base=location.pathname.replace(/(login|signup)\/?$/,'');
- const next=()=>{const s=new URLSearchParams(location.search).get('service');location.href=base+'app/'+(s?'?service='+encodeURIComponent(s):'')};
+ const next=()=>{const q=new URLSearchParams(location.search);const keep=new URLSearchParams();for(const k of ['type','apply'])if(q.get(k))keep.set(k,q.get(k));
+  location.href=base+'app/'+(keep.toString()?'?'+keep:'')+(q.get('apply')==='partner'?'#network':'')};
  (async()=>{
   try{const t=NRS.auth.consumeUrlSession();if(t){say('success','Email confirmed. Opening your workspace…');return next()}}catch(e){say('error',e.message)}
   if(await NRS.auth.session())next();

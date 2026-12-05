@@ -72,6 +72,12 @@
   let d=null;try{d=await res.json()}catch{}
   return {status:res.status,data:d};
  }
+ async function runAudit(orderId){
+  const s=await session();
+  const res=await fetch(C.audit,{method:'POST',headers:{'content-type':'application/json',apikey:C.key,authorization:'Bearer '+(s?s.access_token:'')},body:JSON.stringify({order_id:orderId})});
+  let d=null;try{d=await res.json()}catch{}
+  return {status:res.status,data:d};
+ }
  function newKey(){const a=new Uint8Array(16);crypto.getRandomValues(a);return 'k'+Array.from(a,x=>x.toString(16).padStart(2,'0')).join('')}
- window.NRS={auth,db,runWorker,newKey,NrsError,config:C};
+ window.NRS={auth,db,runWorker,runAudit,newKey,NrsError,config:C};
 })();

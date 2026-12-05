@@ -21,8 +21,8 @@ test('local service pages, 12 city/service routes and key static assets generate
 test('every internal link in all generated pages resolves to a file within the site',()=>{
  const pages=['index.html','local/index.html','services/index.html','commercial/index.html','partners/index.html','about/index.html','privacy/index.html',
   'how-it-works/index.html','pricing/index.html','security/index.html','integrations/index.html','support/index.html','legal/terms/index.html','legal/privacy/index.html',
-  'login/index.html','signup/index.html','app/index.html','admin/index.html',
-  ...['customer-acquisition','amazon-commerce','b2b-brokerage','service-brokerage','affiliate-commerce'].map(s=>'services/'+s+'/index.html'),
+  'login/index.html','signup/index.html','app/index.html','admin/index.html','workforce/index.html','capabilities/index.html','wholesale/index.html','distribution/index.html','businesses/index.html',
+  ...['digital-agency','commercial-distribution','ecommerce','brokerage','service-business','custom-business'].map(s=>'businesses/'+s+'/index.html'),
   ...services.map(s=>'services/'+s+'/index.html'),
   ...services.flatMap(s=>cities.map(c=>s+'/'+c+'/index.html'))];
  let inspected=0;

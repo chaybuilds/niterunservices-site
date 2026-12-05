@@ -263,10 +263,10 @@ for(const service of SERVICES){
 const kit=platformKit({esc,href,icon});
 const platform=platformPages(kit,{href,esc,icon});
 for(const [path,html] of platform)await save(path,html);
-await save('assets/nrs-config.js','window.NRS_CONFIG='+JSON.stringify({url:SUPABASE.url,key:SUPABASE.key,worker:SUPABASE.url+'/functions/v1/nrs-research-worker'})+';\n');
+await save('assets/nrs-config.js','window.NRS_CONFIG='+JSON.stringify({url:SUPABASE.url,key:SUPABASE.key,worker:SUPABASE.url+'/functions/v1/nrs-research-worker',audit:SUPABASE.url+'/functions/v1/nrs-audit-worker'})+';\n');
 await save('robots.txt','User-agent: *\nAllow: /\nDisallow: /app/\nDisallow: /admin/\nSitemap: '+HOST+'/sitemap.xml\n');
-const sitemapRoutes=['/','/services/','/how-it-works/','/pricing/','/security/','/integrations/','/about/','/support/','/legal/terms/','/legal/privacy/','/local/','/privacy/',
- ...['customer-acquisition','amazon-commerce','b2b-brokerage','service-brokerage','affiliate-commerce'].map(x=>'/services/'+x+'/'),...SERVICES.map(s=>'/services/'+s.slug+'/')];
+const sitemapRoutes=['/','/businesses/','/workforce/','/capabilities/','/wholesale/','/distribution/','/pricing/','/how-it-works/','/security/','/integrations/','/about/','/support/','/services/','/legal/terms/','/legal/privacy/','/local/','/privacy/',
+ ...['digital-agency','commercial-distribution','ecommerce','brokerage','service-business','custom-business'].map(x=>'/businesses/'+x+'/'),...SERVICES.map(s=>'/services/'+s.slug+'/')];
 await save('sitemap.xml','<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'+sitemapRoutes.map(route=>'  <url><loc>'+canonical(route)+'</loc></url>').join('\n')+'\n</urlset>\n');
 await mkdir(join(DIST,'assets'),{recursive:true});
 await copyFile(resolve('assets/site.css'),join(DIST,'assets','site.css'));

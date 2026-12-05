@@ -8,14 +8,18 @@
   for(const k of kids.flat()){if(k==null||k===false)continue;el.append(k instanceof Node?k:document.createTextNode(String(k)))}return el}
  const fmt=t=>t?new Date(t).toLocaleString([], {month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}):'—';
  const pill=(t,c)=>h('span',{class:'st '+c},t);
- const cls={succeeded:'st-live',failed:'st-bad',running:'st-dev',queued:'st-dev',cancelled:'st-plan'};
+ const cls={succeeded:'st-live',failed:'st-bad',running:'st-dev',queued:'st-dev',cancelled:'st-plan',delivered:'st-live',producing:'st-dev',requested:'st-dev'};
  const msg=(t,kind)=>{const el=root.querySelector('.form-status');if(el){el.className='form-status '+kind;el.textContent=t}};
  async function render(){
   const user=await auth.user();if(!user){location.replace(BASE+'login/');return}
   const adm=await db.select('nrs_admins','user_id=eq.'+user.id+'&select=user_id');
   if(!adm.length){root.replaceChildren(h('div',{class:'app-loading'},h('h1',{},'Not authorized'),h('p',{},'The control center is for platform administrators.'),h('a',{class:'btn btn-primary',href:BASE+'app/'},'Go to your dashboard')));return}
-  const [ctl,ws,runs,audit,defs]=await Promise.all([db.select('nrs_controls','id=eq.1&select=*'),db.select('nrs_workspaces','select=*&order=created_at.desc&limit=200'),
-   db.select('nrs_workflow_runs','select=*&order=created_at.desc&limit=50'),db.select('nrs_audit_events','select=*&order=id.desc&limit=60'),db.select('nrs_service_definitions','select=id,name,availability,version')]);
+  const [ctl,ws,runs,audit,defs,caps,apps,orders]=await Promise.all([db.select('nrs_controls','id=eq.1&select=*'),db.select('nrs_workspaces','select=*&order=created_at.desc&limit=200'),
+   db.select('nrs_workflow_runs','select=*&order=created_at.desc&limit=50'),db.select('nrs_audit_events','select=*&order=id.desc&limit=60'),db.select('nrs_service_definitions','select=id,name,availability,version'),
+   db.select('nrs_capabilities','select=*&order=department.asc,id.asc'),db.select('nrs_partner_applications','select=*&order=created_at.desc&limit=100'),db.select('nrs_orders','select=id,workspace_id,item_id,client_name,status,created_at&order=created_at.desc&limit=50')]);
+  const MAT=['planned','in_development','implemented','tested','commercially_available','independently_verified'];
+  const capRow=c=>{const sel=h('select',{'aria-label':'Maturity for '+c.name},...MAT.map(m=>h('option',{value:m,selected:m===c.maturity},m.replace(/_/g,' '))));const evd=h('input',{type:'text',maxlength:400,placeholder:'Evidence','aria-label':'Evidence'});evd.value=c.evidence||'';
+   return h('tr',{},h('td',{},c.name,h('div',{class:'muted small'},c.department)),h('td',{},sel),h('td',{},evd),h('td',{},h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:async()=>{try{await db.rpc('nrs_admin_set_capability',{p_id:c.id,p_maturity:sel.value,p_evidence:evd.value});render()}catch(e){msg(e.message,'error')}}},'Save')))};
   const c=ctl[0];const on=c.global_execution_enabled;
   const reason=h('input',{type:'text',maxlength:300,placeholder:'Reason (required)','aria-label':'Reason'});
   const sw=h('button',{class:on?'btn btn-danger':'btn btn-primary',type:'button'},on?'EMERGENCY STOP: halt all execution':'Re-enable execution');
@@ -30,8 +34,13 @@
    h('div',{class:'page-head'},h('h1',{},'Control center'),h('p',{class:'muted'},'Signed in as ',user.email||'',' · ',h('a',{href:BASE+'app/'},'Your dashboard'))),
    h('section',{class:'panel '+(on?'':'panel-bad')},h('h2',{},'Global execution'),h('p',{},'Status: ',on?pill('Running','st-live'):pill('STOPPED','st-bad'),c.reason?' · '+c.reason:'',' · updated ',fmt(c.updated_at)),
     h('div',{class:'row'},reason,sw),h('div',{class:'form-status',role:'status','aria-live':'polite'})),
-   h('section',{class:'panel'},h('h2',{},'Service registry'),h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},'Service'),h('th',{},'Version'),h('th',{},'Availability'))),
+   h('section',{class:'panel'},h('h2',{},'Business model registry'),h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},'Service'),h('th',{},'Version'),h('th',{},'Availability'))),
     h('tbody',{},...defs.map(d=>h('tr',{},h('td',{},d.name),h('td',{},'v'+d.version),h('td',{},pill(d.availability.replace('_',' '),d.availability==='staging_pilot'?'st-live':d.availability==='planned'?'st-plan':'st-dev')))))))),
+   h('section',{class:'panel'},h('h2',{},'Capability maturity'),h('p',{class:'muted'},'Commercially available and independently verified require written evidence. Every change is audited.'),h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Capability','Maturity','Evidence',''].map(t=>h('th',{},t)))),h('tbody',{},...caps.map(capRow))))),
+   h('section',{class:'panel'},h('h2',{},'Partner applications (',String(apps.length),')'),apps.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Company','Offer','Commission','Contact','Status'].map(t=>h('th',{},t)))),
+    h('tbody',{},...apps.map(a=>h('tr',{},h('td',{},a.company,h('div',{class:'muted small'},a.website)),h('td',{class:'wrapcell'},a.offer),h('td',{},a.proposed_commission),h('td',{},a.contact_email),h('td',{},pill(a.status,'st-dev'))))))):h('p',{class:'empty'},'No applications yet.')),
+   h('section',{class:'panel'},h('h2',{},'Recent production orders'),orders.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Created','Business','Item','Client','Status'].map(t=>h('th',{},t)))),
+    h('tbody',{},...orders.map(o=>{const w=ws.find(x=>x.id===o.workspace_id);return h('tr',{},h('td',{},fmt(o.created_at)),h('td',{},w?w.name:'—'),h('td',{},o.item_id),h('td',{},o.client_name),h('td',{},pill(o.status,cls[o.status]||'st-plan')))})))):h('p',{class:'empty'},'No orders yet.')),
    h('section',{class:'panel'},h('h2',{},'Workspaces (',String(ws.length),')'),ws.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Name','Created','State',''].map(t=>h('th',{},t)))),
     h('tbody',{},...ws.map(w=>h('tr',{},h('td',{},w.name),h('td',{},fmt(w.created_at)),h('td',{},w.paused?pill('paused','st-dev'):pill('active','st-live')),h('td',{},pause(w))))))):h('p',{class:'empty'},'No workspaces yet.')),
    h('section',{class:'panel'},h('h2',{},'Recent runs'),h('p',{class:'muted'},Object.entries(counts).map(([k,v])=>k+': '+v).join(' · ')||'none'),

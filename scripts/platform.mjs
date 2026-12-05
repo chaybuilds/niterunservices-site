@@ -1,43 +1,61 @@
-// NiteRun Services platform pages: marketplace, service pages, auth, dashboard and admin shells.
-// Static HTML generated at build time. Service content comes from platform/service-definitions.json,
-// the same file that seeds the nrs_service_definitions registry, so pages and database never disagree.
+// NiteRun Services platform pages. All service, catalog and capability content comes from platform/*.json,
+// the same files that seed the database registries, so the site and the database never disagree.
 import {readFileSync} from 'node:fs';
-
-export const DEFS=JSON.parse(readFileSync(new URL('../platform/service-definitions.json',import.meta.url),'utf8'));
+const J=f=>JSON.parse(readFileSync(new URL('../platform/'+f,import.meta.url),'utf8'));
+export const DEFS=J('service-definitions.json');
+export const CATALOG=J('catalog.json');
+export const CAPS=J('capabilities.json');
 export const SUPABASE={url:'https://vliouhmiaoxxdwlrrhnd.supabase.co',key:'sb_publishable_B3S06FwenV-lXWKhu129sw_NCKwK7la'};
 
-const STATUS={
- staging_pilot:{label:'Free pilot · available now',short:'Pilot',cls:'st-live'},
- in_development:{label:'In development · not available yet',short:'In development',cls:'st-dev'},
- planned:{label:'Planned · not in development yet',short:'Planned',cls:'st-plan'}
+export const AVAIL={
+ staging_pilot:{label:'Pilot · open now',short:'Open (pilot)',cls:'st-live'},
+ in_development:{label:'In development · not open yet',short:'In development',cls:'st-dev'},
+ planned:{label:'Planned',short:'Planned',cls:'st-plan'}
 };
-const INDUSTRY_LABELS={restaurants:'Restaurants',cafes:'Cafes',dentists:'Dental practices',gyms:'Gyms & fitness',auto_repair:'Auto repair',
- hair_salons:'Hair salons',beauty:'Beauty businesses',real_estate:'Real estate offices',law_firms:'Law firms',accountants:'Accounting firms',
- insurance_agents:'Insurance agencies',hotels:'Hotels',veterinary:'Veterinary clinics',car_dealers:'Car dealerships',contractors:'Trades & contractors'};
-const OUTCOME_LABELS={qualified_opportunities:'Qualified opportunities',qualified_conversations:'Qualified sales conversations',meetings_booked:'Meetings booked',
- authorized_supplier_agreement:'Authorized supplier agreement',qualified_sku:'Economically qualified SKU',compliant_listing:'Compliant listing',profitable_order:'Profitable completed order',
- buyer_requirement:'Genuine buyer requirement',qualified_supplier_options:'Qualified supplier options',completed_transaction:'Completed transaction with collected fee',
- matched_request:'Request matched to a qualified provider',fulfilled_service:'Fulfilled service',reconciled_fee:'Reconciled referral fee',
- approved_program:'Approved affiliate program',compliant_campaign:'Compliant published campaign',verified_commission:'Independently verified commission'};
-const INTEGRATION_LABELS={amazon_sp_api:'Amazon Selling Partner API',affiliate_network:'Affiliate network account',gmail:'Gmail'};
+export const MATURITY={
+ planned:{label:'Planned',cls:'st-plan',desc:'Designed, not built.'},
+ in_development:{label:'In development',cls:'st-dev',desc:'Being built.'},
+ implemented:{label:'Implemented',cls:'st-dev',desc:'Code exists and runs; not yet covered by automated tests.'},
+ tested:{label:'Tested',cls:'st-live',desc:'Automated tests pass. Not yet sold and billed.'},
+ commercially_available:{label:'Commercially available',cls:'st-live',desc:'Sold and billed to paying customers.'},
+ independently_verified:{label:'Independently verified',cls:'st-gold',desc:'A real external outcome was confirmed with evidence.'}
+};
+export const DEPARTMENTS=[
+ ['Research','Markets, competitors and commercial opportunities'],['Sales','Acquisition, proposals and relationship management'],
+ ['Marketing','Positioning, campaigns and content'],['Production','Development, digital work and fulfillment'],
+ ['Procurement','Suppliers, quotations and commercial sourcing'],['Operations','Tasks, delivery and business coordination'],
+ ['Financial','Margins, expenses and profitability'],['Intelligence','Prediction, optimization and new opportunities']];
+export const JOURNEY=[
+ ['Launch','Launch your own independent business.'],['Identity','Establish your business identity, objectives and target markets.'],
+ ['Offerings','Select products and services from the wholesale and distribution catalog.'],['Workforce','Activate your AI workforce.'],
+ ['Discover','Discover commercial opportunities.'],['Coordinate','Coordinate customer acquisition, sales, production and fulfillment.'],
+ ['Track','Track revenue, expenses, commercial outcomes and business performance.'],['Improve','Continuously improve operations based on evidence.']];
+export const MEMBERSHIPS=[
+ {id:'starter',name:'Starter',price:0,status:'available',features:['Business workspace','Wholesale catalog','Distribution access','Limited workforce usage']},
+ {id:'professional',name:'Professional',price:39,status:'proposed',features:['Advanced intelligence','Recurring missions','5 active objectives','$5 AI spending allowance']},
+ {id:'business',name:'Business',price:99,status:'proposed',features:['Higher capacity','Team workspaces','20 active objectives','$15 AI spending allowance']}];
+const usd=c=>'$'+(c/100).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:0});
+export const price=i=>usd(i.wholesale_cents)+(i.billing==='monthly'?'/mo':'');
+export const retail=i=>usd(i.retail_cents)+(i.billing==='monthly'?'/mo':'');
+const FULFILL={autonomous:'AI, fully automated',ai_with_review:'AI with human review',scoped:'Scoped per project'};
 
 export function platformKit({esc,href,icon}){
- const badge=a=>`<span class="st ${STATUS[a].cls}">${STATUS[a].short}</span>`;
- const nav=(depth)=>{
-  const links=[['Services','services/'],['How it works','how-it-works/'],['Pricing','pricing/'],['Security','security/'],['Integrations','integrations/'],['About','about/']];
-  const html=links.map(([t,r])=>`<a href="${href(depth,r)}">${t}</a>`).join('');
+ const pill=(t,c)=>`<span class="st ${c}">${t}</span>`;
+ const badge=a=>pill(AVAIL[a].short,AVAIL[a].cls);
+ const mbadge=m=>pill(MATURITY[m].label,MATURITY[m].cls);
+ const links=[['Businesses','businesses/'],['AI workforce','workforce/'],['Wholesale','wholesale/'],['Distribution','distribution/'],['Pricing','pricing/'],['How it works','how-it-works/']];
+ const nav=depth=>{const html=links.map(([t,r])=>`<a href="${href(depth,r)}">${t}</a>`).join('');
   return `<header class="header"><div class="header-inner wrap">
   <a class="wordmark" href="${href(depth)}" aria-label="NiteRun Services home"><span class="mark"><span>N</span></span><span class="brand-stack"><strong>NITERUN</strong><small>SERVICES</small></span></a>
   <nav class="nav-desktop" aria-label="Primary navigation">${html}</nav>
-  <div class="nav-actions"><a class="nav-login" href="${href(depth,'login/')}">Log in</a><a class="nav-quote" href="${href(depth,'signup/')}">Start free pilot <span aria-hidden="true">↗</span></a>
-  <details class="mobile-menu"><summary aria-label="Open navigation menu"><span></span><span></span><span></span></summary><nav aria-label="Mobile navigation">${html}<a href="${href(depth,'local/')}">Local home services</a><a href="${href(depth,'login/')}">Log in</a><a href="${href(depth,'signup/')}">Start free pilot</a></nav></details></div>
-  </div></header>`;
- };
- const foot=(depth)=>`<footer class="footer"><div class="wrap footer-grid">
-  <div class="footer-brand"><a class="wordmark" href="${href(depth)}"><span class="mark"><span>N</span></span><span class="brand-stack"><strong>NITERUN</strong><small>SERVICES</small></span></a><p>AI systems that perform authorized commercial work toward measurable outcomes, with every action, approval and piece of evidence on the record.</p></div>
-  <div><h3>Platform</h3><a href="${href(depth,'services/')}">All services</a><a href="${href(depth,'how-it-works/')}">How it works</a><a href="${href(depth,'pricing/')}">Pricing</a><a href="${href(depth,'integrations/')}">Integrations</a><a href="${href(depth,'security/')}">Security</a></div>
-  <div><h3>Company</h3><a href="${href(depth,'about/')}">About</a><a href="${href(depth,'support/')}">Support</a><a href="${href(depth,'local/')}">Local home services (NC)</a><a href="${href(depth,'legal/terms/')}">Terms</a><a href="${href(depth,'legal/privacy/')}">Privacy</a></div>
-  </div><div class="wrap footer-bottom"><span>© ${new Date().getFullYear()} NiteRun Services · operated by NITE Run Delivery LLC.</span><span>No guaranteed earnings, results or returns. Forecasts are not revenue.</span></div></footer>`;
+  <div class="nav-actions"><a class="nav-login" href="${href(depth,'login/')}">Log in</a><a class="nav-quote" href="${href(depth,'signup/')}">Launch your business <span aria-hidden="true">↗</span></a>
+  <details class="mobile-menu"><summary aria-label="Open navigation menu"><span></span><span></span><span></span></summary><nav aria-label="Mobile navigation">${html}<a href="${href(depth,'capabilities/')}">Capability status</a><a href="${href(depth,'local/')}">Local home services</a><a href="${href(depth,'login/')}">Log in</a><a href="${href(depth,'signup/')}">Launch your business</a></nav></details></div>
+  </div></header>`};
+ const foot=depth=>`<footer class="footer"><div class="wrap footer-grid">
+  <div class="footer-brand"><a class="wordmark" href="${href(depth)}"><span class="mark"><span>N</span></span><span class="brand-stack"><strong>NITERUN</strong><small>SERVICES</small></span></a><p>The infrastructure behind independent businesses: an AI workforce, a wholesale production network and a commercial distribution network.</p></div>
+  <div><h3>Platform</h3><a href="${href(depth,'businesses/')}">Business models</a><a href="${href(depth,'workforce/')}">AI workforce</a><a href="${href(depth,'wholesale/')}">Wholesale catalog</a><a href="${href(depth,'distribution/')}">Distribution network</a><a href="${href(depth,'capabilities/')}">Capability status</a></div>
+  <div><h3>Company</h3><a href="${href(depth,'about/')}">About</a><a href="${href(depth,'pricing/')}">Pricing</a><a href="${href(depth,'security/')}">Security</a><a href="${href(depth,'integrations/')}">Integrations</a><a href="${href(depth,'support/')}">Support</a><a href="${href(depth,'local/')}">Local home services (NC)</a><a href="${href(depth,'legal/terms/')}">Terms</a><a href="${href(depth,'legal/privacy/')}">Privacy</a></div>
+  </div><div class="wrap footer-bottom"><span>© ${new Date().getFullYear()} NiteRun Services · operated by NITE Run Delivery LLC.</span><span>Not recruitment fees. Not courses. Not income promises.</span></div></footer>`;
  const shell=({title,desc,route,depth,content,robots='index,follow',bodyClass='',scripts=[]})=>`<!doctype html><html lang="en"><head>
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
  <meta name="theme-color" content="#0b201b"><meta name="color-scheme" content="light">
@@ -52,173 +70,194 @@ export function platformKit({esc,href,icon}){
  <a class="skip-link" href="#content">Skip to content</a>${nav(depth)}
  <main id="content" tabindex="-1">${content}</main>${foot(depth)}
  </body></html>`;
- const hero=(eyebrow,h1,lead,actions='',art='')=>`<section class="route-hero p-hero"><div class="wrap route-hero-inner"><div class="route-copy"><span class="eyebrow"><span class="eyebrow-rule"></span> ${eyebrow}</span><h1>${h1}</h1><p>${lead}</p>${actions}</div>${art}</div></section>`;
- const card=(d,depth)=>`<a class="svc-card" href="${href(depth,'services/'+d.slug+'/')}"><div class="svc-top">${badge(d.availability)}<span class="svc-num">v${d.version}</span></div>
-  <h3>${esc(d.name)}</h3><p>${esc(d.tagline)}</p><span class="svc-link">${d.availability==='staging_pilot'?'Start the pilot':'See details'} ${icon('arrow',18)}</span></a>`;
+ const hero=(eyebrow,h1,lead,actions='')=>`<section class="route-hero p-hero"><div class="wrap route-hero-inner"><div class="route-copy"><span class="eyebrow"><span class="eyebrow-rule"></span> ${eyebrow}</span><h1>${h1}</h1><p>${lead}</p>${actions}</div></div></section>`;
  const list=items=>'<ul class="ticks">'+items.map(x=>`<li>${icon('check',16)}<span>${esc(x)}</span></li>`).join('')+'</ul>';
- return {shell,hero,card,list,badge,STATUS,INDUSTRY_LABELS,OUTCOME_LABELS,INTEGRATION_LABELS};
+ const bizCard=(d,depth)=>`<a class="svc-card${d.flagship?' flagship':''}" href="${href(depth,'businesses/'+d.slug+'/')}"><div class="svc-top"><span class="letter">${d.letter}</span>${badge(d.availability)}</div>
+  <h3>${esc(d.name)}</h3><p>${esc(d.tagline)}</p>${['digital-agency','commercial-distribution'].includes(d.id)?'<span class="prio">Initial commercial priority</span>':''}<span class="svc-link">Details ${icon('arrow',18)}</span></a>`;
+ const capTable=(caps)=>`<div class="price-table cap-table" role="table" aria-label="Capabilities"><div class="pt-row pt-head" role="row"><span role="columnheader">Capability</span><span role="columnheader">Department</span><span role="columnheader">Status</span><span role="columnheader">Evidence</span></div>
+  ${caps.map(c=>`<div class="pt-row" role="row"><span role="cell">${esc(c.name)}</span><span role="cell">${c.department}</span><span role="cell">${mbadge(c.maturity)}</span><span role="cell" class="muted small">${esc(c.evidence||'—')}</span></div>`).join('')}</div>`;
+ const catTable=(depth,limit)=>`<div class="price-table cat-table" role="table" aria-label="Wholesale catalog"><div class="pt-row pt-head" role="row"><span role="columnheader">Product or service</span><span role="columnheader">Wholesale</span><span role="columnheader">Suggested retail</span><span role="columnheader">Production</span></div>
+  ${CATALOG.slice(0,limit||CATALOG.length).map(i=>`<div class="pt-row" role="row"><span role="cell"><strong>${esc(i.name)}</strong><small class="muted block">${esc(i.description)}</small></span><span role="cell">${price(i)}</span><span role="cell">${retail(i)}</span><span role="cell">${i.open?pill('Open for orders','st-live'):pill('Not open yet','st-plan')}<small class="muted block">${FULFILL[i.fulfillment]}</small></span></div>`).join('')}</div>`;
+ return {shell,hero,list,badge,mbadge,pill,bizCard,capTable,catTable};
 }
 
 export function platformPages(kit,{href,esc,icon}){
- const {shell,hero,card,list,badge,STATUS,OUTCOME_LABELS,INTEGRATION_LABELS}=kit;
- const pages=[];
- const add=(path,o)=>pages.push([path,shell(o)]);
- const live=DEFS.find(d=>d.availability==='staging_pilot');
+ const {shell,hero,list,badge,mbadge,pill,bizCard,capTable,catTable}=kit;
+ const pages=[];const add=(path,o)=>pages.push([path,shell(o)]);
+ const counts=Object.fromEntries(Object.keys(MATURITY).map(m=>[m,CAPS.filter(c=>c.maturity===m).length]));
+ const journey=()=>`<ol class="journey">${JOURNEY.map(([t,d],i)=>`<li><span class="step-num">${String(i+1).padStart(2,'0')}</span><div><h3>${t}</h3><p>${d}</p></div></li>`).join('')}</ol>`;
+ const cta=(depth)=>`<section class="section p-cta"><div class="wrap p-cta-inner"><div><h2>Launch your business on NITERUN.</h2><p>Starter is free during the pilot. No card. You own the business.</p></div><a class="btn btn-primary" href="${href(depth,'signup/')}">Launch your business ${icon('arrow',19)}</a></div></section>`;
 
  add('index.html',{title:'AI that does the work of building and operating your business',route:'/',depth:0,bodyClass:'home',
-  desc:'Choose a commercial service, connect your tools, set measurable objectives and let AI systems perform authorized work toward real outcomes.',
+  desc:'Launch and operate an independent business on NITERUN’s AI workforce, wholesale production network and commercial distribution network.',
   content:`<section class="hero p-home-hero"><div class="wrap hero-layout">
-   <div class="hero-copy"><div class="eyebrow"><span class="eyebrow-rule"></span> NITERUN SERVICES · COMMERCIAL AI SYSTEMS</div>
+   <div class="hero-copy"><div class="eyebrow"><span class="eyebrow-rule"></span> NITERUN SERVICES · COMMERCIAL INFRASTRUCTURE</div>
    <h1 id="hero-title">AI that does the work of <em>building and operating</em> your business.</h1>
-   <p class="hero-lead">Choose a commercial service, connect your tools, establish your objectives and let intelligent systems perform authorized work toward measurable outcomes.</p>
-   <div class="hero-actions"><a class="btn btn-primary" href="signup/">Start the free pilot ${icon('arrow',19)}</a><a class="btn btn-outline" href="services/">Explore services</a></div>
-   <div class="hero-details"><span>${icon('check',17)} Every action needs your authority</span><span>${icon('check',17)} Evidence for every result</span><span>${icon('check',17)} Pause or stop anytime</span></div></div>
-   <div class="hero-art"><div class="console" aria-label="Example of the activity timeline layout" role="img">
-    <div class="console-head"><span></span><span></span><span></span><b>ACTIVITY · EXAMPLE LAYOUT</b></div>
-    <div class="console-row"><i class="dot g"></i><div><strong>Objective set</strong><small>3 qualified conversations · dental practices · Wilmington, NC</small></div></div>
-    <div class="console-row"><i class="dot g"></i><div><strong>Market discovered</strong><small>Public business records stored as evidence</small></div></div>
-    <div class="console-row"><i class="dot g"></i><div><strong>Websites verified</strong><small>HTTP status, title and fingerprint kept</small></div></div>
-    <div class="console-row"><i class="dot y"></i><div><strong>Outreach drafted</strong><small>Waiting for your approval · nothing sent</small></div></div>
-    <p class="console-note">Illustration of the dashboard layout. Not real activity.</p></div></div>
-  </div><div class="hero-border wrap"><span>DISCOVER → QUALIFY → PLAN → AUTHORIZE → EXECUTE → VERIFY → LEARN</span><span>EST. 2026</span></div></section>
-  <section class="section"><div class="wrap"><div class="section-heading"><div><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> THE SERVICES</div><h2>Five commercial systems.<br><i>One honest status board.</i></h2></div><p>Each service shows exactly where it stands. Only ${esc(live.name)} is available today, as a free pilot. The rest are labeled in development or planned until they can deliver.</p></div>
-  <div class="svc-grid">${DEFS.map(d=>card(d,0)).join('')}</div></div></section>
-  <section class="section section-how"><div class="wrap"><div class="section-heading"><div><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> HOW IT WORKS</div><h2>You set the objective.<br><i>You hold the authority.</i></h2></div><p>The system researches, prepares and executes only what you have authorized, then shows its evidence.</p></div>
-  <div class="steps"><div><span class="step-num">01</span><h3>Pick a service</h3><p>Choose a commercial system and tell it about your business and offer.</p></div><div><span class="step-num">02</span><h3>Set a measurable objective</h3><p>A target, a market, a budget and the things it must never do.</p></div><div><span class="step-num">03</span><h3>Choose its authority</h3><p>Research only, or supervised execution where you approve every external action.</p></div><div><span class="step-num">04</span><h3>Watch the evidence</h3><p>Every step is logged: what happened, when, why, who authorized it and what proves it.</p></div></div></div></section>
-  <section class="section section-values"><div class="wrap values"><div class="value-primary"><span class="overline">THE NITERUN STANDARD</span><h2>Proposed, executed, reported<br>and <em>verified</em> are different things.</h2></div>
-  <div class="value-items"><div>${icon('shield',28)}<h3>No fabricated results.</h3><p>We never invent traffic, leads, reviews, conversions or revenue. Forecasts are labeled as forecasts.</p></div><div>${icon('check',28)}<h3>Your authority, on record.</h3><p>Consequential actions need explicit approval. No agent can raise its own permissions or budget.</p></div></div></div></section>
-  <section class="section p-cta"><div class="wrap p-cta-inner"><div><h2>Start with one objective.</h2><p>The Customer Acquisition pilot is free while it is in pilot. No card, no contract.</p></div><a class="btn btn-primary" href="signup/">Create your workspace ${icon('arrow',19)}</a></div></section>
+   <p class="hero-lead">Launch your own independent business on NITERUN’s persistent AI workforce, wholesale production network and commercial distribution network. You own the business. We provide the infrastructure.</p>
+   <div class="hero-actions"><a class="btn btn-primary" href="signup/">Launch your business ${icon('arrow',19)}</a><a class="btn btn-outline" href="businesses/">See business models</a></div>
+   <div class="hero-details"><span>${icon('check',17)} Your brand, customers and prices</span><span>${icon('check',17)} Every action authorized by you</span><span>${icon('check',17)} Evidence for every result</span></div></div>
+   <div class="hero-art"><div class="console" aria-label="Infrastructure layers" role="img">
+    <div class="console-head"><span></span><span></span><span></span><b>WHAT POWERS EVERY BUSINESS</b></div>
+    <div class="console-row"><i class="dot g"></i><div><strong>Persistent AI workforce</strong><small>8 coordinated departments working toward your objectives</small></div></div>
+    <div class="console-row"><i class="dot g"></i><div><strong>Wholesale production network</strong><small>${CATALOG.length} products and services · ${CATALOG.filter(i=>i.open).length} open for orders today</small></div></div>
+    <div class="console-row"><i class="dot y"></i><div><strong>Commercial distribution network</strong><small>Partner applications open · no authorized offers yet</small></div></div>
+    <div class="console-row"><i class="dot g"></i><div><strong>Your independent business</strong><small>Identity, offerings, pipeline, orders, ledger, intelligence</small></div></div>
+    <p class="console-note">Status as of this release. See the <a href="capabilities/">capability board</a>.</p></div></div>
+  </div><div class="hero-border wrap"><span>LAUNCH → IDENTITY → OFFERINGS → WORKFORCE → DISCOVER → COORDINATE → TRACK → IMPROVE</span><span>EST. 2026</span></div></section>
+  <section class="section"><div class="wrap"><div class="section-heading"><div><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> THE EXPERIENCE</div><h2>Your business, operated<br><i>on shared infrastructure.</i></h2></div><p>Every independent business runs on the same infrastructure, with its own brand, customers, objectives, pricing and strategy.</p></div>${journey()}</div></section>
+  <section class="section section-how"><div class="wrap"><div class="section-heading"><div><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> BUSINESS MODELS</div><h2>Six ways to operate.<br><i>One platform.</i></h2></div><p>The Digital Agency and Commercial Distribution models are our initial commercial priorities. Status is exact.</p></div>
+  <div class="svc-grid">${DEFS.map(d=>bizCard(d,0)).join('')}</div></div></section>
+  <section class="section"><div class="wrap infra">
+   <a class="infra-card" href="workforce/"><span class="overline">AI WORKFORCE</span><h3>Eight departments, one coordinated system</h3><p>${DEPARTMENTS.map(d=>d[0]).join(' · ')}</p><span class="svc-link">See capabilities ${icon('arrow',18)}</span></a>
+   <a class="infra-card" href="wholesale/"><span class="overline">WHOLESALE PRODUCTION</span><h3>${CATALOG.length} products and services at wholesale</h3><p>Sell under your brand at your own price. Production is purchased per order, separately from membership.</p><span class="svc-link">View catalog ${icon('arrow',18)}</span></a>
+   <a class="infra-card" href="distribution/"><span class="overline">DISTRIBUTION NETWORK</span><h3>Other companies’ products, authorized</h3><p>Partners sign agreements; operators distribute approved offers and partners pay commissions directly.</p><span class="svc-link">How it works ${icon('arrow',18)}</span></a>
+  </div></section>
+  <section class="section section-values"><div class="wrap values"><div class="value-primary"><span class="overline">THE NITERUN STANDARD</span><h2>Implemented, tested, sold<br>and <em>verified</em> are different things.</h2></div>
+  <div class="value-items"><div>${icon('shield',28)}<h3>Honest status.</h3><p>${counts.tested} capabilities are tested, ${counts.implemented} implemented, ${counts.planned} planned. None is labeled commercially available until it is sold and billed.</p></div><div>${icon('check',28)}<h3>No income promises.</h3><p>We earn from production, distribution and infrastructure, not recruitment fees or courses. Results depend on real customers.</p></div></div></div></section>
+  ${cta(0)}
   <section class="section p-local"><div class="wrap p-local-inner">${icon('pin',22)}<p><strong>Looking for cleaning, detailing, washing or holiday lighting in North Carolina?</strong> Our local request service is <a href="local/">here</a>.</p></div></section>`});
 
- add('services/index.html',{title:'Commercial AI services',route:'/services/',depth:1,desc:'Five commercial AI systems with honest availability: Customer Acquisition, Amazon Commerce, B2B Brokerage, Service Brokerage and Affiliate & Creator Commerce.',
-  content:hero('ALL SERVICES','Pick the work.<br><em>Keep the authority.</em>','Every service runs on the same engine: persistent objectives, authorized execution, evidence and verification. Availability below is exact.')+
-  `<section class="section"><div class="wrap"><div class="svc-grid">${DEFS.map(d=>card(d,1)).join('')}</div>
-  <div class="status-key"><span>${badge('staging_pilot')} usable today, free, limited</span><span>${badge('in_development')} being built, cannot be activated</span><span>${badge('planned')} on the roadmap</span></div></div></section>`});
+ add('businesses/index.html',{title:'Business models',route:'/businesses/',depth:1,desc:'Six independent business models that run on NITERUN infrastructure.',
+  content:hero('BUSINESS MODELS','Choose the business<br><em>you want to operate.</em>','Each model is a different way to earn from real commercial activity, on the same workforce, production and distribution infrastructure.')+
+  `<section class="section"><div class="wrap"><div class="svc-grid">${DEFS.map(d=>bizCard(d,1)).join('')}</div>
+  <div class="status-key"><span>${badge('staging_pilot')} can be launched today</span><span>${badge('in_development')} being built</span><span>${badge('planned')} on the roadmap</span></div></div></section>`+cta(1)});
 
  for(const d of DEFS){
-  const s=STATUS[d.availability];
-  const integ=(d.required_integrations||[]).length?d.required_integrations.map(i=>INTEGRATION_LABELS[i]||i).join(', '):'None required';
-  const planned=(d.optional_integrations_planned||[]).map(i=>INTEGRATION_LABELS[i]||i).join(', ');
-  const cta=d.availability==='staging_pilot'?`<a class="btn btn-primary" href="../../signup/?service=${d.id}">Start the free pilot ${icon('arrow',19)}</a>`
-   :`<a class="btn btn-primary" href="mailto:chayson@niterun.com?subject=${encodeURIComponent('Interest: '+d.name)}">Tell us you're interested ${icon('arrow',19)}</a>`;
-  const extra=d.live_intake_path?`<p class="note-line">Need a local service now? Our NC request intake is live at <a href="../../${d.live_intake_path}">NiteRun Services local</a>.</p>`:'';
-  add('services/'+d.slug+'/index.html',{title:d.name,route:'/services/'+d.slug+'/',depth:2,desc:d.tagline+' Status: '+s.label+'.',
-   content:hero('SERVICE · '+esc(d.name.toUpperCase()),esc(d.name)+'<br><em>'+esc(d.tagline)+'</em>',
-    `<span class="st ${s.cls} st-lg">${s.label}</span>`,cta+extra)+
+  const caps=CAPS.filter(c=>c.types.includes(d.id));
+  const ok=d.availability==='staging_pilot';
+  const action=ok?`<a class="btn btn-primary" href="../../signup/?type=${d.id}">Launch this business ${icon('arrow',19)}</a>`
+   :`<a class="btn btn-primary" href="mailto:chayson@niterun.com?subject=${encodeURIComponent('Interest: '+d.name)}">Join the waitlist ${icon('arrow',19)}</a>`;
+  add('businesses/'+d.slug+'/index.html',{title:d.name,route:'/businesses/'+d.slug+'/',depth:2,desc:d.tagline+' Status: '+AVAIL[d.availability].label+'.',
+   content:hero('MODEL '+d.letter+(d.flagship?' · FLAGSHIP':''),esc(d.name)+'<br><em>'+esc(d.tagline)+'</em>',`<span class="st ${AVAIL[d.availability].cls} st-lg">${AVAIL[d.availability].label}</span>`,action+
+    (d.live_intake_path?`<p class="note-line">Need a local service now? Our NC intake is live at <a href="../../${d.live_intake_path}">NiteRun Services local</a>.</p>`:''))+
    `<section class="section"><div class="wrap svc-detail">
-    <div class="svc-block"><h2>What the system actually does</h2>${list(d.what_it_does)}</div>
+    <div class="svc-block"><h2>What it does</h2>${list(d.what_it_does)}</div>
     <div class="svc-block"><h2>Who it is for</h2><p>${esc(d.for)}</p></div>
-    <div class="svc-block"><h2>Required accounts</h2>${list(d.prerequisites)}<p class="muted">Integrations required: ${esc(integ)}${planned?'. Planned: '+esc(planned):''}.</p></div>
-    <div class="svc-block"><h2>Supported outcomes</h2>${list(d.outcomes.map(o=>OUTCOME_LABELS[o]||o))}</div>
+    <div class="svc-block"><h2>The AI workforce handles</h2>${list(d.ai_does)}<h2 class="mt">You handle</h2>${list(d.operator_does)}</div>
+    <div class="svc-block"><h2>What you need</h2>${list(d.prerequisites)}</div>
     <div class="svc-block"><h2>First verified milestone</h2><p>${esc(d.first_milestone)}</p></div>
-    <div class="svc-block"><h2>Costs and limitations</h2>${list(d.limitations)}<p class="muted">Pricing experiment under evaluation: $${d.financial_model.price_experiment_usd_month}/month. Paid plans are not on sale. ${d.availability==='staging_pilot'?'The pilot is free.':'Nothing can be purchased for this service today.'}</p></div>
-    <div class="svc-block"><h2>Current operational status</h2><p><span class="st ${s.cls}">${s.short}</span> Automation available: ${d.automation_modes.map(m=>m==='research'?'research mode':'supervised execution').join(', ')}. Risk class: ${esc(d.risk_class)}.</p></div>
-   </div></section>`});
+    <div class="svc-block"><h2>Limitations today</h2>${list(d.limitations)}</div>
+   </div>${caps.length?`<div class="wrap"><h2 class="sub-h">Capabilities this model uses</h2>${capTable(caps)}</div>`:''}</section>`});
  }
 
- add('how-it-works/index.html',{title:'How it works',route:'/how-it-works/',depth:1,desc:'The NiteRun Services lifecycle: discover, qualify, plan, authorize, execute, verify, reconcile, learn and repeat.',
-  content:hero('HOW IT WORKS','A lifecycle,<br><em>not a chatbot.</em>','Every service instance follows the same persistent lifecycle. Work survives restarts, failures are retried within limits, and nothing consequential happens without your authority.')+
-  `<section class="section"><div class="wrap lifecycle">${[
-   ['Discover','Find real opportunities from named, recorded sources.'],['Qualify','Score them using verified signals, with the reasons shown.'],
-   ['Plan','Show you the operating plan before anything runs.'],['Authorize','You choose research only or supervised execution. You approve each external action.'],
-   ['Execute','Run authorized work with bounded retries, idempotency and leases. No runaway loops.'],['Verify','Store evidence: source, time, HTTP status and a content fingerprint.'],
-   ['Reconcile','Separate proposed, executed, reported and verified results.'],['Learn','Compare what was predicted with what actually happened.'],['Repeat','Run again on your schedule, inside your limits.']]
-   .map(([t,p],i)=>`<div class="lc"><span class="step-num">${String(i+1).padStart(2,'0')}</span><h3>${t}</h3><p>${p}</p></div>`).join('')}</div></section>
-  <section class="section section-how"><div class="wrap"><div class="section-heading"><div><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> AUTHORITY LEVELS</div><h2>Three modes.<br><i>Two available today.</i></h2></div><p>No agent can raise its own permissions or spending limits.</p></div>
-  <div class="steps"><div><span class="step-num">A</span><h3>Research mode</h3><p>Discovers and prepares recommendations. Takes no external commercial action. <b>Available.</b></p></div>
-  <div><span class="step-num">B</span><h3>Supervised execution</h3><p>Prepares actions and waits for your approval on each one. <b>Available</b> (approvals recorded; sending is not yet built).</p></div>
-  <div><span class="step-num">C</span><h3>Bounded autonomy</h3><p>Executes pre-authorized low-risk actions within budgets. <b>Not available</b> until supervised execution is proven.</p></div>
-  <div><span class="step-num">!</span><h3>Emergency stop</h3><p>Pause a service, pause a workspace, or stop execution platform-wide. Queued work is cancelled.</p></div></div></div></section>`});
+ add('workforce/index.html',{title:'AI workforce',route:'/workforce/',depth:1,desc:'Eight coordinated departments with honest capability status.',
+  content:hero('AI WORKFORCE','Coordinated capabilities,<br><em>not disconnected chatbots.</em>','The workforce pursues persistent objectives, performs authorized tasks, records results and learns from outcomes. Each capability shows exactly how far along it is.')+
+  `<section class="section"><div class="wrap"><div class="dept-grid">${DEPARTMENTS.map(([n,d])=>{const cs=CAPS.filter(c=>c.department===n);
+   const done=cs.filter(c=>['tested','commercially_available','independently_verified'].includes(c.maturity)).length;
+   const cls=done?'st-live':cs.some(c=>c.maturity==='implemented')?'st-dev':'st-plan';
+   return `<div class="dept"><div class="svc-top"><h3>${n}</h3>${pill(done+'/'+cs.length+' tested',cls)}</div><p>${d}</p><ul>${cs.map(c=>`<li><span>${esc(c.name)}</span> ${mbadge(c.maturity)}</li>`).join('')||'<li class="muted">No capabilities yet</li>'}</ul></div>`}).join('')}</div>
+  <p class="muted">Intelligence today is rules-based and uses only your workspace’s verified records. Platform safety capabilities (isolation and emergency controls) are listed on the <a href="../capabilities/">capability board</a>.</p></div></section>`+cta(1)});
 
- add('pricing/index.html',{title:'Pricing',route:'/pricing/',depth:1,desc:'NiteRun Services pricing: the Customer Acquisition pilot is free. Paid plans are pricing experiments and are not on sale yet.',
-  content:hero('PRICING','Free while it is<br><em>a pilot.</em>','We do not sell subscriptions until a service can deliver and billing controls have passed testing. These monthly prices are experiments we are evaluating, not offers.')+
-  `<section class="section"><div class="wrap"><div class="price-table" role="table" aria-label="Pricing by service">
-   <div class="pt-row pt-head" role="row"><span role="columnheader">Service</span><span role="columnheader">Status</span><span role="columnheader">Pricing experiment</span><span role="columnheader">Today</span></div>
-   ${DEFS.map(d=>`<div class="pt-row" role="row"><span role="cell"><a href="../services/${d.slug}/">${esc(d.name)}</a></span><span role="cell">${badge(d.availability)}</span><span role="cell">$${d.financial_model.price_experiment_usd_month}/mo</span><span role="cell">${d.availability==='staging_pilot'?'<b>Free pilot</b>':'Not available'}</span></div>`).join('')}
-   <div class="pt-row" role="row"><span role="cell">All-access platform</span><span role="cell"><span class="st st-plan">Planned</span></span><span role="cell">$199/mo</span><span role="cell">Not available</span></div>
-  </div><p class="muted">Performance-based fees, if ever offered, will be in a separate written agreement. We do not promise earnings, returns or results. Stripe checkout will be enabled only after a service is deliverable.</p>
-  <a class="btn btn-primary" href="../signup/">Start the free pilot ${icon('arrow',19)}</a></div></section>`});
+ add('capabilities/index.html',{title:'Capability status',route:'/capabilities/',depth:1,desc:'Every NiteRun Services capability with its real status: planned, implemented, tested, commercially available or independently verified.',
+  content:hero('CAPABILITY STATUS','What works,<br><em>and how we know.</em>','We distinguish code that exists, code that passes tests, capabilities customers pay for, and outcomes confirmed by outside parties.')+
+  `<section class="section"><div class="wrap"><div class="mat-key">${Object.entries(MATURITY).map(([k,m])=>`<div>${mbadge(k)}<span>${m.desc}</span><b>${counts[k]}</b></div>`).join('')}</div>${capTable(CAPS)}</div></section>`});
 
- add('security/index.html',{title:'Security',route:'/security/',depth:1,desc:'How NiteRun Services isolates customer data, controls authority and records evidence.',
-  content:hero('SECURITY','Isolation, authority<br><em>and a paper trail.</em>','What we built in, and what we have not built yet.')+
-  `<section class="section"><div class="wrap rich-text">
-   <h2>Tenant isolation</h2><p>Every record belongs to a workspace. The database enforces row-level security: you can read only workspaces you are a member of. Clients cannot write to tables directly; every change goes through server functions that check your role first. We test cross-tenant access on every release.</p>
-   <h2>Authority</h2><p>Only workspace owners and admins can activate services, create objectives, start runs and approve actions. Unavailable services and unavailable automation levels are refused by the database, not just hidden in the interface. No agent can change its own permissions or limits.</p>
-   <h2>Evidence and audit</h2><p>Evidence records and the activity log are append-only: they cannot be edited, even by our own workers. Each entry records what happened, when, why, what authorized it and which evidence supports it.</p>
-   <h2>Controls</h2><p>Pause or revoke a service, pause a whole workspace, or trigger a platform-wide emergency stop. Running work checks these controls between every step.</p>
-   <h2>Untrusted content</h2><p>Websites the system visits are treated as data, never as instructions. Website checks refuse private addresses and unsafe redirects.</p>
-   <h2>Credentials</h2><p>We never ask for passwords to your other accounts. Integrations, when available, will use official OAuth flows with tokens stored server-side only.</p>
-   <h2>Not built yet</h2><p>No third-party security audit has been completed. Integration token storage, billing and email sending are not live. Report issues to <a href="mailto:chayson@niterun.com?subject=Security%20report">chayson@niterun.com</a>.</p>
+ add('wholesale/index.html',{title:'Wholesale production catalog',route:'/wholesale/',depth:1,desc:'Products and services operators can sell under their own brand at their own prices.',
+  content:hero('WHOLESALE PRODUCTION','Sell it under your brand.<br><em>We produce it.</em>','Operators set their own retail prices and package services however they like. Production is purchased per order. Prices below are proposed and being validated against real fulfillment costs and demand.')+
+  `<section class="section"><div class="wrap">${catTable(1)}
+  <p class="muted">“Open for orders” means production is built and tested. During the pilot, wholesale production for open items is free while we validate quality and costs. External partners may apply to add products to the network.</p></div></section>`+cta(1)});
+
+ add('distribution/index.html',{title:'Commercial distribution network',route:'/distribution/',depth:1,desc:'Authorized distribution of partner products and services by independent operators.',
+  content:hero('DISTRIBUTION NETWORK','Other companies’ products.<br><em>Authorized and tracked.</em>','Partners sign agreements and set commissions. Operators distribute approved offers. The partner handles fulfillment and pays commissions directly. NITERUN does not hold third-party money.')+
+  `<section class="section"><div class="wrap svc-detail">
+   <div class="svc-block"><h2>For partners</h2>${list(['Apply with your product, price and proposed commission','Sign a distribution agreement','Your offer becomes available to operators','You fulfill and pay commissions under your agreement'])}<a class="btn btn-primary" href="../signup/?apply=partner">Apply as a partner ${icon('arrow',19)}</a></div>
+   <div class="svc-block"><h2>For operators</h2>${list(['Browse authorized offers in your workspace','Your AI workforce matches offers to qualified prospects','Track referrals and commissions'])}</div>
+   <div class="svc-block"><h2>Status today</h2><p>${pill('Partner applications open','st-dev')} ${pill('0 authorized offers','st-plan')}</p><p class="muted">No offer is shown to operators until a signed agreement exists. Commission splits are set per agreement.</p></div>
   </div></section>`});
 
- add('integrations/index.html',{title:'Integrations',route:'/integrations/',depth:1,desc:'Integration availability for NiteRun Services.',
-  content:hero('INTEGRATIONS','Connected the<br><em>right way.</em>','Integrations use official authorization flows. We never collect passwords. Status is exact.')+
-  `<section class="section"><div class="wrap"><div class="price-table" role="table" aria-label="Integrations">
-   <div class="pt-row pt-head" role="row"><span role="columnheader">Integration</span><span role="columnheader">Used by</span><span role="columnheader">Status</span><span role="columnheader">Notes</span></div>
-   ${[['OpenStreetMap public business data','Customer Acquisition','<span class="st st-live">Live</span>','Free public data via Overpass and Nominatim; no account needed.'],
-     ['Public website verification','Customer Acquisition','<span class="st st-live">Live</span>','Checks listed websites and stores the result as evidence.'],
-     ['Gmail','Customer Acquisition','<span class="st st-plan">Planned</span>','Requires Google OAuth verification and a security assessment before launch.'],
-     ['Stripe','Billing','<span class="st st-plan">Planned</span>','Hosted checkout only, after a service is deliverable.'],
-     ['Amazon Selling Partner API','Amazon Commerce','<span class="st st-plan">Planned</span>','Official developer registration not completed.'],
-     ['Google Drive','All services','<span class="st st-plan">Planned</span>','—'],
-     ['Shopify, CRMs, affiliate networks','Various','<span class="st st-plan">Planned</span>','Through modular adapters.']]
-    .map(r=>`<div class="pt-row" role="row">${r.map(c=>`<span role="cell">${c}</span>`).join('')}</div>`).join('')}
-  </div></div></section>`});
+ add('pricing/index.html',{title:'Pricing',route:'/pricing/',depth:1,desc:'Membership, production and distribution pricing for NiteRun Services.',
+  content:hero('PRICING','Start free.<br><em>Pay for what you use.</em>','Memberships add operating capacity. Production and fulfillment are purchased separately. No redundant fees on the same transaction.')+
+  `<section class="section"><div class="wrap"><div class="tiers">${MEMBERSHIPS.map(m=>`<div class="tier${m.status==='available'?' on':''}"><h3>${m.name}</h3><p class="tier-price">$${m.price}<small>/month</small></p>${m.status==='available'?pill('Available in pilot','st-live'):pill('Proposed · not on sale','st-plan')}${list(m.features)}</div>`).join('')}</div>
+  <h2 class="sub-h">How NITERUN earns</h2><div class="price-table" role="table"><div class="pt-row pt-head" role="row"><span role="columnheader">Source</span><span role="columnheader">How we get paid</span><span role="columnheader">Status</span><span role="columnheader"></span></div>
+  ${[['Wholesale production','Margin on each fulfillment order','Free during pilot'],['Recurring fulfillment','Monthly wholesale service fees','Not open'],['External distribution','A share of collected partner commissions, set per agreement','No agreements yet'],['NITERUN-owned products','Sales revenue with operator commission','Not open'],['Commercial brokerage','Share of negotiated success fees','Not open'],['Memberships','$39 or $99 per month','Proposed'],['Additional AI usage','Authorized usage-based charges','Not open'],['Enterprise infrastructure','Custom contracts','Not open']]
+   .map(r=>`<div class="pt-row" role="row"><span role="cell"><strong>${r[0]}</strong></span><span role="cell">${r[1]}</span><span role="cell">${r[2]}</span><span role="cell"></span></div>`).join('')}</div>
+  <h2 class="sub-h">How the money moves</h2><div class="flows"><div class="flow"><h3>NITERUN-produced services</h3><ol><li>Your client pays your business your price.</li><li>Your business pays NITERUN the wholesale price.</li><li>Each party covers its own costs.</li></ol></div>
+  <div class="flow"><h3>Partner distribution</h3><ol><li>The customer buys from the partner.</li><li>The partner pays the contracted commission.</li><li>The commission is split as the agreement states.</li></ol></div></div>
+  <p class="muted">Payments move directly between the relevant parties. Refunds, disputes, processing costs and commission reversals are accounted for. We make no promises about earnings: results depend on real customers, your effort and your costs.</p></div></section>`});
 
- add('about/index.html',{title:'About',route:'/about/',depth:1,desc:'About NiteRun Services, a NITE Run Delivery LLC platform for commercial AI systems.',
-  content:hero('ABOUT','Built to produce<br><em>real evidence.</em>','NiteRun Services is operated by NITE Run Delivery LLC in North Carolina. We build AI systems that do authorized commercial work and prove what they did.')+
-  `<section class="section"><div class="wrap rich-text"><h2>What we believe</h2><p>A page loading is not a working product, and a forecast is not revenue. Each service has a first verified milestone that involves real outside parties. Until a service reaches it, we label it honestly.</p>
-  <h2>Where we are</h2><p>The Customer Acquisition pilot is live and free. Amazon Commerce, B2B Brokerage and Service Brokerage are in development; Affiliate & Creator Commerce is planned.</p>
+ add('how-it-works/index.html',{title:'How it works',route:'/how-it-works/',depth:1,desc:'How independent businesses operate on NiteRun Services.',
+  content:hero('HOW IT WORKS','You own the business.<br><em>We power its operation.</em>','Eight steps, persistent objectives and authority you control.')+
+  `<section class="section"><div class="wrap">${journey()}</div></section>
+  <section class="section section-how"><div class="wrap"><div class="section-heading"><div><div class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> AUTHORITY</div><h2>Three modes.<br><i>Two available today.</i></h2></div><p>No agent can raise its own permissions or spending limits.</p></div>
+  <div class="steps"><div><span class="step-num">A</span><h3>Research mode</h3><p>Discovers and prepares. No external action. <b>Available.</b></p></div><div><span class="step-num">B</span><h3>Supervised execution</h3><p>Every external action waits for your approval. <b>Available</b> (sending is not built yet).</p></div>
+  <div><span class="step-num">C</span><h3>Bounded autonomy</h3><p>Pre-authorized low-risk actions within budgets. <b>Not available yet.</b></p></div><div><span class="step-num">!</span><h3>Emergency stop</h3><p>Pause a service, a workspace, or all execution platform-wide.</p></div></div></div></section>`+cta(1)});
+
+ add('security/index.html',{title:'Security',route:'/security/',depth:1,desc:'How NiteRun Services isolates businesses, controls authority and records evidence.',
+  content:hero('SECURITY','Isolation, authority<br><em>and a paper trail.</em>','What we built in, and what we have not built yet.')+
+  `<section class="section"><div class="wrap rich-text"><h2>Business isolation</h2><p>Every record belongs to one business workspace. Row-level security means you can read only workspaces you belong to; clients cannot write tables directly, and every change goes through server functions that check your role. Cross-tenant access is tested on every release.</p>
+  <h2>Authority</h2><p>Only owners and admins can activate business models, create objectives, order production, approve actions or record finances. Unavailable models and production that is not open are refused by the database.</p>
+  <h2>Evidence</h2><p>Evidence, deliverables, the activity log and the financial ledger are append-only. Revenue you enter is marked “reported” until a payment processor verifies it.</p>
+  <h2>Controls</h2><p>Pause or revoke a model, pause a whole workspace, or trigger the platform-wide emergency stop. Running work checks these controls between steps.</p>
+  <h2>Untrusted content</h2><p>Websites the workforce visits are data, never instructions. Fetches refuse private addresses and unsafe redirects.</p>
+  <h2>Not built yet</h2><p>No third-party security audit, no integration token storage, no billing. Report issues to <a href="mailto:chayson@niterun.com?subject=Security%20report">chayson@niterun.com</a>.</p></div></section>`});
+
+ add('integrations/index.html',{title:'Integrations',route:'/integrations/',depth:1,desc:'Integration status for NiteRun Services.',
+  content:hero('INTEGRATIONS','Connected the<br><em>right way.</em>','Official authorization flows only. We never collect passwords.')+
+  `<section class="section"><div class="wrap"><div class="price-table" role="table"><div class="pt-row pt-head" role="row"><span role="columnheader">Integration</span><span role="columnheader">Used for</span><span role="columnheader">Status</span><span role="columnheader">Notes</span></div>
+  ${[['OpenStreetMap public data','Business discovery',pill('Live','st-live'),'Free public data; no account needed.'],['Public website checks','Verification and audits',pill('Live','st-live'),'Homepage, robots.txt and sitemap only.'],['Gmail','Outreach sending and replies',pill('Planned','st-plan'),'Needs Google OAuth verification and a security assessment.'],['Stripe','Memberships and client payments',pill('Planned','st-plan'),'Hosted checkout after billing tests pass.'],['Amazon, Shopify, eBay, Walmart','E-commerce model',pill('Planned','st-plan'),'Official marketplace APIs.'],['Google Drive','Deliverable storage',pill('Planned','st-plan'),'—']]
+   .map(r=>`<div class="pt-row" role="row">${r.map(c=>`<span role="cell">${c}</span>`).join('')}</div>`).join('')}</div></div></section>`});
+
+ add('about/index.html',{title:'About',route:'/about/',depth:1,desc:'About NiteRun Services and NITERUN.',
+  content:hero('ABOUT','The infrastructure<br><em>behind other businesses.</em>','NiteRun Services is the customer-facing gateway to NITERUN’s intelligence, production, distribution, infrastructure and commercial relationships. It is operated by NITE Run Delivery LLC in North Carolina.')+
+  `<section class="section"><div class="wrap rich-text"><h2>What we are building</h2><p>Instead of hiring employees, developing products, finding suppliers, learning marketing, building software and managing fulfillment alone, an independent operator can access those capabilities here. The operator owns the business; NITERUN powers much of its operation.</p>
+  <h2>Five assets</h2><ul><li><b>Intelligence:</b> understanding where economic opportunities exist.</li><li><b>Production:</b> creating products and performing services.</li><li><b>Distribution:</b> bringing them to market.</li><li><b>Infrastructure:</b> enabling independent businesses to operate.</li><li><b>Commercial relationships:</b> connecting producers, operators, suppliers and buyers.</li></ul>
+  <h2>The economic intelligence engine</h2><p>As operators sell, the network accumulates evidence about what customers need, what they buy, what is profitable and which providers deliver. Verified demand tells us which products to distribute and, later, which to build ourselves.</p>
+  <h2>Where we are</h2><p>The Digital Agency model is open as a pilot with one fully automated production capability, the website audit. Everything else is labeled with its real status on the <a href="../capabilities/">capability board</a>.</p>
   <h2>Local services</h2><p>We also run a request intake for cleaning, detailing, exterior washing and holiday lighting in Wilmington, Raleigh and Charlotte, NC, fulfilled by independent providers. NiteClean, NiteDetail, NiteWash and NiteHolidays are service divisions of NiteRun Services, not separate legal subsidiaries. <a href="../local/">Request a local service</a>.</p>
   <h2>Contact</h2><p><a href="mailto:chayson@niterun.com">chayson@niterun.com</a></p></div></section>`});
 
  add('support/index.html',{title:'Support',route:'/support/',depth:1,desc:'Get help with NiteRun Services.',
-  content:hero('SUPPORT','Real people.<br><em>Real answers.</em>','Email us and a person will reply. Include your workspace name, never your password.')+
-  `<section class="section"><div class="wrap rich-text"><h2>Contact</h2><p><a href="mailto:chayson@niterun.com?subject=NiteRun%20Services%20support">chayson@niterun.com</a></p>
-  <h2>Common questions</h2><div class="faq-list">
-  <details><summary>Why did my research run fail?</summary><p>The public directory source can be busy. Open the run in your dashboard and press Retry; each run can be retried up to 3 times.</p></details>
-  <details><summary>Does approving a draft send the email?</summary><p>No. Approval records your decision. Sending is not built yet, so you send the message yourself.</p></details>
-  <details><summary>How do I stop everything?</summary><p>In your dashboard, open Settings and pause the workspace. Queued work is cancelled immediately and running work stops at its next step.</p></details>
-  <details><summary>How do I delete my data?</summary><p>Email us from your account address and we will delete your workspace and its records.</p></details></div></div></section>`});
+  content:hero('SUPPORT','Real people.<br><em>Real answers.</em>','Email us and a person replies. Include your business name, never your password.')+
+  `<section class="section"><div class="wrap rich-text"><h2>Contact</h2><p><a href="mailto:chayson@niterun.com?subject=NiteRun%20Services%20support">chayson@niterun.com</a></p><div class="faq-list">
+  <details><summary>Does approving an outreach draft send it?</summary><p>No. Approval records your decision. Sending is not built yet; you send the message yourself.</p></details>
+  <details><summary>Why does revenue say “reported”?</summary><p>Revenue you enter is your report. It becomes “verified” only when a payment processor confirms it, which is not connected yet.</p></details>
+  <details><summary>A research run or audit failed.</summary><p>Public sources and client websites can be slow or down. Press Retry; each job retries up to 3 times.</p></details>
+  <details><summary>How do I stop everything?</summary><p>Settings → pause workspace. Queued work is cancelled and running work stops at its next step.</p></details>
+  <details><summary>How do I delete my data?</summary><p>Email us from your account address.</p></details></div></div></section>`});
 
- const legal=(title,route,body)=>add(route.slice(1)+'index.html',{title,route,depth:2,desc:title+' for NiteRun Services.',content:hero('LEGAL',title,'Effective December 4, 2026.')+`<section class="section"><div class="wrap rich-text">${body}</div></section>`});
- legal('Terms of service','/legal/terms/',`<p><strong>These terms are a working draft pending attorney review.</strong></p>
-  <h2>The service</h2><p>NiteRun Services ("we") is operated by NITE Run Delivery LLC. We provide software that researches and prepares commercial work you authorize. Pilot services are provided free, as-is, and may change or stop.</p>
-  <h2>Your responsibilities</h2><p>You are responsible for what you choose to send, publish or agree to, and for complying with laws that apply to your outreach, including anti-spam and consumer protection rules. Do not use the service for unlawful, deceptive or harassing activity.</p>
-  <h2>No guarantees</h2><p>We do not guarantee leads, conversations, sales, earnings or any other result. Scores and forecasts are estimates, not promises.</p>
-  <h2>Public data</h2><p>Research uses public sources such as OpenStreetMap (© OpenStreetMap contributors, ODbL). Information may be incomplete or out of date; verify before relying on it.</p>
-  <h2>Accounts</h2><p>Keep your login secure. We may suspend accounts that abuse the service or endanger other customers.</p>
-  <h2>Liability</h2><p>To the extent allowed by law, our total liability for the free pilot is limited to $0 and we are not liable for indirect or consequential losses.</p>
+ const legal=(title,route,body)=>add(route.slice(1)+'index.html',{title,route,depth:2,desc:title+' for NiteRun Services.',content:hero('LEGAL',title,'Effective December 5, 2026.')+`<section class="section"><div class="wrap rich-text">${body}</div></section>`});
+ legal('Terms of service','/legal/terms/',`<p><strong>Working draft pending attorney review.</strong></p>
+  <h2>The service</h2><p>NiteRun Services (“we”) is operated by NITE Run Delivery LLC. We provide software, production and coordination that help you operate your own independent business. You own your business, brand, customers and pricing. Pilot features are provided free, as-is, and may change or stop.</p>
+  <h2>No business opportunity promises</h2><p>We do not sell a business opportunity, guarantee customers, accounts or locations, or promise any income. We do not charge recruitment fees and do not pay for recruiting other operators.</p>
+  <h2>Your responsibilities</h2><p>You are responsible for what you sell, send, publish and agree to, including anti-spam, advertising-disclosure and consumer-protection laws, and for your own taxes and licenses.</p>
+  <h2>Production and fulfillment</h2><p>Wholesale production is provided per order as described in the catalog. Only items marked “open for orders” can be ordered. Deliverables are produced from public information and may contain errors; review them before sharing.</p>
+  <h2>Distribution</h2><p>Partner offers are available only under signed partner agreements, whose terms govern commissions. Partners pay commissions directly.</p>
+  <h2>Public data</h2><p>Research uses public sources such as OpenStreetMap (© OpenStreetMap contributors, ODbL).</p>
+  <h2>Liability</h2><p>To the extent allowed by law, our total liability for free pilot features is $0 and we are not liable for indirect or consequential losses.</p>
   <h2>Contact</h2><p><a href="mailto:chayson@niterun.com">chayson@niterun.com</a></p>`);
  legal('Privacy policy','/legal/privacy/',`<h2>Who we are</h2><p>NiteRun Services is operated by NITE Run Delivery LLC. Contact: <a href="mailto:chayson@niterun.com">chayson@niterun.com</a>.</p>
-  <h2>Account data</h2><p>When you create an account we store your email address and a securely hashed password with our authentication provider (Supabase). We store the workspaces, objectives, settings and decisions you create.</p>
-  <h2>Research data</h2><p>The research system collects publicly listed business information (name, website, phone, address) from OpenStreetMap and stores the results of checking those public websites. It does not collect personal email addresses or scrape private data.</p>
-  <h2>How we use it</h2><p>To run the services you authorize, show you evidence, secure the platform and provide support. We do not sell data. Platform administrators can view workspace records to operate and secure the service.</p>
-  <h2>Retention and deletion</h2><p>Records are kept while your account is active. Email us from your account address to delete your workspace.</p>
-  <h2>Local service requests</h2><p>Requests made through our North Carolina local services intake follow <a href="../../privacy/">that intake's privacy notice</a>.</p>`);
+  <h2>Account and business data</h2><p>We store your email and a hashed password with our authentication provider (Supabase), plus the business identity, objectives, offerings, orders, deliverables, decisions and financial entries you create.</p>
+  <h2>Research data</h2><p>The workforce collects publicly listed business information (name, website, phone, address) from OpenStreetMap and the results of checking public websites. It does not collect personal email addresses or private data.</p>
+  <h2>Partner applications</h2><p>Partner applications store company details and a contact email for review.</p>
+  <h2>Use</h2><p>To run the features you authorize, show evidence, secure the platform and provide support. We do not sell data. Platform administrators can view workspace records to operate and secure the service.</p>
+  <h2>Retention and deletion</h2><p>Records are kept while your account is active. Email us to delete your workspace.</p>
+  <h2>Local service requests</h2><p>Requests through our North Carolina local intake follow <a href="../../privacy/">that intake’s privacy notice</a>.</p>`);
+
+ add('services/index.html',{title:'Services',route:'/services/',depth:1,desc:'Wholesale production services and local home services.',
+  content:hero('SERVICES','Two kinds<br><em>of services.</em>','Pick the one you are here for.')+
+  `<section class="section"><div class="wrap infra"><a class="infra-card" href="../wholesale/"><span class="overline">FOR OPERATORS</span><h3>Wholesale production catalog</h3><p>Websites, audits, reports, automation and more, produced for your clients under your brand.</p><span class="svc-link">View catalog ${icon('arrow',18)}</span></a>
+  <a class="infra-card" href="../local/"><span class="overline">FOR NC HOMES & BUSINESSES</span><h3>Local home services</h3><p>Cleaning, detailing, exterior washing and holiday lighting in Wilmington, Raleigh and Charlotte.</p><span class="svc-link">Request a service ${icon('arrow',18)}</span></a></div></section>`});
 
  const authPage=(route,title,mode)=>add(route.slice(1)+'index.html',{title,route,depth:1,robots:'noindex,follow',bodyClass:'auth-page',scripts:['nrs-config.js','nrs-client.js','auth.js'],desc:title+' to NiteRun Services.',
   content:`<section class="auth-wrap"><div class="auth-card" data-auth="${mode}">
-   <span class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> ${mode==='signup'?'FREE PILOT':'WELCOME BACK'}</span>
-   <h1>${mode==='signup'?'Create your account':'Log in'}</h1>
-   <p class="muted">${mode==='signup'?'Free while in pilot. No card required.':'Access your workspace, objectives and evidence.'}</p>
+   <span class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> ${mode==='signup'?'STARTER · FREE IN PILOT':'WELCOME BACK'}</span>
+   <h1>${mode==='signup'?'Launch your business':'Log in'}</h1>
+   <p class="muted">${mode==='signup'?'Create your account, then set up your business in a few minutes. No card required.':'Open your business workspace.'}</p>
    <form novalidate data-auth-form>
     <label class="field"><span>Email</span><input name="email" type="email" autocomplete="email" required maxlength="180"></label>
     <label class="field"><span>Password</span><input name="password" type="password" autocomplete="${mode==='signup'?'new-password':'current-password'}" required minlength="${mode==='signup'?10:1}" maxlength="128"></label>
-    ${mode==='signup'?`<label class="consent"><input type="checkbox" name="terms" required><span>I agree to the <a href="../legal/terms/">terms</a> and <a href="../legal/privacy/">privacy policy</a>.</span></label>`:''}
+    ${mode==='signup'?`<label class="consent"><input type="checkbox" name="terms" required><span>I agree to the <a href="../legal/terms/">terms</a> and <a href="../legal/privacy/">privacy policy</a>, and understand there are no income guarantees.</span></label>`:''}
     <button class="btn btn-primary btn-block" type="submit">${mode==='signup'?'Create account':'Log in'}</button>
     <div class="form-status" role="status" aria-live="polite"></div>
    </form>
-   <p class="auth-alt">${mode==='signup'?'Already have an account? <a href="../login/">Log in</a>':'New here? <a href="../signup/">Create an account</a> · <button type="button" class="linklike" data-forgot>Forgot password?</button>'}</p>
+   <p class="auth-alt">${mode==='signup'?'Already have an account? <a href="../login/">Log in</a>':'New here? <a href="../signup/">Launch your business</a> · <button type="button" class="linklike" data-forgot>Forgot password?</button>'}</p>
   </div></section>`});
- authPage('/login/','Log in','login');
- authPage('/signup/','Create account','signup');
+ authPage('/login/','Log in','login');authPage('/signup/','Launch your business','signup');
 
  const appShell=(route,title,bodyClass,script,main)=>add(route.slice(1)+'index.html',{title,route,depth:1,robots:'noindex,nofollow',bodyClass:'app-page '+bodyClass,scripts:['nrs-config.js','nrs-client.js',script],desc:title,content:main});
- appShell('/app/','Dashboard','dash','app.js',`<div class="app" data-app><div class="app-loading" data-loading>Loading your workspace…</div></div><noscript><p class="wrap">The dashboard needs JavaScript.</p></noscript>`);
+ appShell('/app/','Business workspace','dash','app.js',`<div class="app" data-app><div class="app-loading" data-loading>Loading your business…</div></div><noscript><p class="wrap">The workspace needs JavaScript.</p></noscript>`);
  appShell('/admin/','Control center','admin','admin.js',`<div class="app" data-admin><div class="app-loading" data-loading>Checking access…</div></div>`);
-
  add('404.html',{title:'Page not found',route:'/404.html',depth:0,robots:'noindex,follow',desc:'Page not found.',
-  content:hero('ERROR 404','Wrong turn.<br><em>Right place.</em>','That address is not here.',`<a class="btn btn-primary" href="/">Back home ${icon('arrow',19)}</a> <a class="btn btn-outline-dark" href="/local/">Local services</a>`)});
+  content:hero('ERROR 404','Wrong turn.<br><em>Right place.</em>','That address is not here.',`<a class="btn btn-primary" href="/">Back home ${icon('arrow',19)}</a> <a class="btn btn-outline" href="/local/">Local services</a>`)});
  return pages;
 }
