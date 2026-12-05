@@ -11,7 +11,7 @@
  const METRICS={qualified_conversations:'Qualified sales conversations',qualified_opportunities:'Qualified opportunities',meetings_booked:'Meetings booked',delivered_audits:'Delivered audits',paying_clients:'Paying clients'};
  const MAT={planned:['Planned','st-plan'],in_development:['In development','st-dev'],implemented:['Implemented','st-dev'],tested:['Tested','st-live'],commercially_available:['Commercially available','st-live'],independently_verified:['Independently verified','st-gold']};
  const DEPTS=['Research','Sales','Marketing','Production','Procurement','Operations','Financial','Intelligence'];
- const NAV=[['overview','Overview'],['marketplace','Opportunity marketplace'],['identity','1 · Identity & objectives'],['offerings','2 · Catalog & offerings'],['offer-studio','Offer studio'],['workforce','3 · AI workforce'],['opportunities','4 · Opportunities'],['acquisition','Customer acquisition'],
+ const NAV=[['overview','Overview'],['marketplace','Opportunity marketplace'],['identity','1 · Identity & objectives'],['offerings','2 · Catalog & offerings'],['offer-studio','Offer studio'],['workforce','3 · AI workforce'],['review-workforce','Recurring missions'],['opportunities','4 · Opportunities'],['acquisition','Customer acquisition'],
   ['pipeline','5 · Sales pipeline'],['orders','6 · Orders & fulfillment'],['performance','7 · Performance'],['intelligence','8 · Intelligence'],
   ['activity','Activity & evidence'],['network','Distribution network'],['membership','Membership'],['settings','Settings'],['support','Support']];
  const S={user:null,admin:false,defs:[],catalog:[],caps:[],dist:[],apps:[],ws:null,workspaces:[],profile:null,inst:[],obj:[],runs:[],opps:[],aps:[],audit:[],ctl:null,
@@ -315,6 +315,7 @@
    :h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('i',async()=>{await db.rpc('nrs_set_instance_status',{p_instance:inst.id,p_status:'active',p_reason:'Resumed from workspace'});await refresh()})},'Resume workforce')):null;
   const type=D?D.id:'';
   return [head('AI workforce','Eight departments working toward your objectives. Each capability shows its real status.'),...banner(),
+   card('Persistent review missions',h('p',{class:'muted'},'Schedule bounded, server-side sales, fulfillment, finance and intelligence reviews. Runs can continue when your browser is closed.'),h('a',{class:'btn btn-outline-dark btn-sm',href:'#review-workforce'},'Manage recurring missions')),
    card('Activation',inst?h('p',{},'Model: ',h('b',{},D?D.name:inst.service_id),' · ',sp(inst.status),' · mode: ',h('b',{},inst.automation_mode),' · v',String(inst.service_version)):empty('Not activated.'),ctrl),
    h('div',{class:'dept-grid'},...DEPTS.map(dep=>{const cs=S.caps.filter(c=>c.department===dep&&(!c.business_types.length||c.business_types.includes(type)));
     return h('div',{class:'dept'},h('div',{class:'svc-top'},h('h3',{},dep)),h('ul',{},...(cs.length?cs.map(c=>h('li',{},h('span',{},c.name),pill(MAT[c.maturity][0],MAT[c.maturity][1]))):[h('li',{class:'muted'},'No capabilities for this model yet')])))})),
@@ -583,7 +584,50 @@
     h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:async()=>{await auth.signOut();location.replace(BASE+'login/')}},'Log out')));
   root.replaceChildren(shell);
  }
- const VIEWS={overview,marketplace:()=>marketView(false),identity,offerings,'offer-studio':offerStudio,workforce,opportunities,acquisition,pipeline,orders,performance,intelligence,network:()=>network(false),membership,settings,
+ // ---------- persistent review workforce (live DB-backed, zero external actions)
+ async function reviewWorkforce(){
+  const workspaceId=S.ws.id;
+  const [missions,receipts]=await Promise.all([db.select('nrs_review_missions','workspace_id=eq.'+workspaceId+'&select=*&order=created_at.desc&limit=12'),db.select('nrs_review_receipts','workspace_id=eq.'+workspaceId+'&select=*&order=observed_at.desc&limit=96')]);
+  if(S.ws.id!==workspaceId)throw Error('Workspace changed');
+  const scopedM=missions.filter(x=>x.workspace_id===workspaceId),scopedR=receipts.filter(x=>x.workspace_id===workspaceId);
+  const kinds={'sales.review':'Sales review','fulfillment.review':'Fulfillment review','finance.review':'Financial review','intelligence.review':'Intelligence review'};
+  const objectives=S.obj.filter(o=>o.workspace_id===workspaceId&&o.status==='active'&&S.inst.some(i=>i.id===o.instance_id&&i.workspace_id===workspaceId&&i.status==='active'));
+  const available=Object.entries(kinds).filter(([id])=>!scopedM.some(m=>m.kind===id));
+  const kind=h('select',{'aria-label':'Review department'},...available.map(([id,name])=>h('option',{value:id},name)));
+  const objective=h('select',{'aria-label':'Review objective'},...objectives.map(o=>h('option',{value:o.id},o.title)));
+  const interval=h('select',{'aria-label':'Review interval'},...[15,30,60,180,360,720,1440].map(n=>h('option',{value:String(n)},n<60?n+' minutes':n/60+' hour'+(n===60?'':'s'))));
+  const max=h('input',{type:'number',min:1,max:24,step:1,'aria-label':'Maximum review runs'});max.value='4';
+  const confirm=h('input',{type:'checkbox','aria-label':'Authorize recurring review'});
+  const create=h('button',{class:'btn btn-primary btn-sm',type:'button',disabled:true,onclick:()=>guard('schedule-review',async()=>{
+    const n=Number(max.value),i=Number(interval.value);
+    if(!confirm.checked||blocked()||!Number.isInteger(n)||n<1||n>24||!Number.isInteger(i)||i<15||i>1440||!available.some(([k])=>k===kind.value)||!objectives.some(o=>o.id===objective.value))throw Error('Review the objective, authority and execution limits.');
+    await db.rpc('nrs_schedule_review',{p_workspace:workspaceId,p_objective:objective.value,p_kind:kind.value,p_interval:i,p_max_runs:n});
+    await render();toast('Recurring review authorized. The server processes due work every 15 minutes.','good');
+  })},'Authorize recurring review');
+  confirm.addEventListener('change',()=>create.disabled=!confirm.checked||blocked());
+  const active=scopedM.filter(m=>m.state==='active').length;
+  const k=(n,l)=>h('div',{class:'kpi'},h('strong',{},String(n)),h('span',{},l));
+  const schedule=manager()&&objectives.length&&available.length&&!blocked()?card('Authorize a recurring review',
+   h('p',{class:'muted'},'Reviews observe existing workspace records and produce recommendations. They do not send outreach, create orders, call models, or charge customers.'),
+   h('div',{class:'grid2'},field('Department',kind),field('Authorization objective',objective),field('Minimum interval',interval),field('Maximum completed reviews',max)),
+   h('label',{class:'onb-svc'},confirm,h('div',{},h('strong',{},'Authorize these recurring internal reviews'),h('p',{},'Expires after seven days or the selected run limit. One initial mission per review kind per business. No paid or external actions.'))),
+   h('div',{class:'obj-foot'},create)):card('Authorize a recurring review',empty(!manager()?'Only workspace managers may authorize work.':blocked()?'Execution is paused or unavailable.':!objectives.length?'Activate an objective and workforce before scheduling.':'All four initial review slots have been used. Renewal is not yet enabled.'));
+  const controls=m=>['active','paused'].includes(m.state)&&manager()?h('div',{class:'row-actions venture-actions'},
+   h('button',{class:'btn btn-outline-dark btn-sm',type:'button',disabled:m.state==='paused'&&blocked(),onclick:()=>guard('review:'+m.id,async()=>{await db.rpc('nrs_control_review',{p_mission:m.id,p_state:m.state==='active'?'paused':'active'});await render()})},m.state==='active'?'Pause':'Resume'),
+   h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:()=>{if(!window.confirm('Cancel this mission permanently?'))return;guard('review:'+m.id,async()=>{await db.rpc('nrs_control_review',{p_mission:m.id,p_state:'cancelled'});await render()})}},'Cancel mission')):null;
+  const renderMission=m=>h('article',{class:'obj'},h('div',{class:'obj-head'},h('div',{},h('h3',{},kinds[m.kind]||m.kind),h('p',{class:'muted'},'Objective: '+(S.obj.find(o=>o.id===m.objective_id)?.title||'Unavailable objective'))),sp(m.state)),
+   h('div',{class:'obj-meta'},h('span',{},m.completed_runs+' / '+m.max_runs+' completed'),h('span',{},'Every '+m.interval_minutes+' minutes'),h('span',{},'Expires '+fmt(m.expires_at))),
+   m.state==='active'?h('p',{class:'muted small'},'Next eligible: '+fmt(m.next_due_at)+' · subject to scheduler and current permissions.'):null,controls(m));
+  const renderReceipt=r=>h('article',{class:'obj'},h('div',{class:'obj-head'},h('div',{},h('h3',{},kinds[r.kind]||r.kind),h('p',{class:'muted small'},fmt(r.observed_at)+' · review '+r.sequence)),pill('Database observation','st-live')),
+   h('p',{},r.recommendation),h('div',{class:'obj-meta'},...Object.entries(r.observations||{}).map(([key,v])=>h('span',{},key.replace(/_cents$/,'').replaceAll('_',' ')+': ',h('b',{},key.endsWith('_cents')?usd(v):String(v))))),
+   h('p',{class:'muted small'},'External actions: '+r.external_actions+' · Model and provider spend: '+usd(r.spend_cents)));
+  return [head('Recurring missions','Server-side operational reviews for your business.',h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:()=>guard('review-refresh',async()=>{await refresh();toast('Mission records refreshed.','good')})},'Refresh missions')),...banner(),
+   h('div',{class:'kpis'},k(active,'Active review missions'),k(scopedR.length,'Recorded reviews'),k(0,'Permitted external actions')),schedule,
+   card('Mission controls',scopedM.length?h('div',{class:'stack'},...scopedM.map(renderMission)):empty('No recurring reviews authorized yet.')),
+   card('Execution receipts',scopedR.length?h('div',{class:'stack'},...scopedR.map(renderReceipt)):empty('No completed review receipts yet. The scheduler checks for due work every 15 minutes.')),
+   card('Commercial execution',h('p',{class:'muted'},'Autonomous sending, paid fulfillment and customer-facing model execution are not activated here. These require separate verified integrations and explicit authority.'))];
+ }
+ const VIEWS={overview,marketplace:()=>marketView(false),identity,offerings,'offer-studio':offerStudio,workforce,'review-workforce':reviewWorkforce,opportunities,acquisition,pipeline,orders,performance,intelligence,network:()=>network(false),membership,settings,
   support:()=>[head('Support'),card(null,h('p',{},'Email ',h('a',{href:'mailto:chayson@niterun.com?subject=NiteRun%20Services%20support'},'chayson@niterun.com'),'. Include your business name, never your password.'))]};
  async function render(){
   const [view,arg]=(location.hash.slice(1)||'overview').split('/');
@@ -592,10 +636,10 @@
   const nav=h('nav',{class:'side','aria-label':'Workspace'},h('div',{class:'side-ws'},h('small',{},'YOUR BUSINESS'),h('strong',{},brand())),
    ...NAV.map(([k,t])=>h('a',{href:'#'+k,class:(k===key||(key==='report'&&k==='orders'))?'on':'','aria-current':k===key?'page':null},t,
     k==='pipeline'&&pend?h('span',{class:'count'},String(pend)):null,k==='intelligence'&&openP?h('span',{class:'count'},String(openP)):null)));
-  const main=h('div',{class:'app-main'+(['offer-studio','acquisition','marketplace'].includes(key)?' venture-view':'')},h('p',{class:'muted'},'Loading…'));
+  const main=h('div',{class:'app-main'+(['offer-studio','acquisition','marketplace','review-workforce'].includes(key)?' venture-view':'')},h('p',{class:'muted'},'Loading…'));
   nav.append(h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:()=>guard('manual-refresh',async()=>{await refresh();toast('Workspace refreshed.','good')})},'Refresh workspace'));
   root.replaceChildren(h('div',{class:'app-grid'},nav,main));
-  try{const c=key==='report'?await report(arg):key==='activity'?await activity(arg):VIEWS[key](arg);main.replaceChildren(...[].concat(c))}
+  try{const c=key==='report'?await report(arg):key==='activity'?await activity(arg):await VIEWS[key](arg);if(main.isConnected)main.replaceChildren(...[].concat(c))}
   catch(e){main.replaceChildren(empty('Could not load this section: '+errMsg(e)))}
  }
  boot();
