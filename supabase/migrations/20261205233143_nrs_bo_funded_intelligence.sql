@@ -51,7 +51,7 @@ CREATE TABLE nrs_bo_private.runtime_policy(
  reservation_cents int NOT NULL DEFAULT 0 CHECK(reservation_cents BETWEEN 0 AND 5000),
  max_completion_tokens int NOT NULL DEFAULT 800 CHECK(max_completion_tokens BETWEEN 100 AND 4096),
  qualification_ref text,qualification_expires timestamptz,
- CHECK(NOT enabled OR (allowed_workspace IS NOT NULL AND model_id ~ '^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.:-]+$' AND reservation_cents>0 AND char_length(qualification_ref)>=8 AND qualification_expires IS NOT NULL))
+ CHECK(NOT enabled OR (allowed_workspace IS NOT NULL AND model_id IS NOT NULL AND qualification_ref IS NOT NULL AND model_id ~ '^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.:-]+$' AND reservation_cents>0 AND char_length(qualification_ref)>=8 AND qualification_expires IS NOT NULL))
 );
 INSERT INTO nrs_bo_private.runtime_policy(id) VALUES(1);
 ALTER TABLE nrs_bo_private.runtime_policy ENABLE ROW LEVEL SECURITY;
@@ -172,7 +172,7 @@ BEGIN
  RETURN jsonb_build_object('state',v_state,'reason',v_reason);
 END $$;
 
-CREATE FUNCTION nrs_bo_private.claim_frontier(p_job uuid) RETURNS jsonb
+CREATE FUNCTION nrs_bo_private.claim_frontier(p_job uuid,p_period uuid) RETURNS jsonb
  LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE j public.nrs_bo_frontier_jobs%ROWTYPE;p public.nrs_bo_periods%ROWTYPE;c public.nrs_bo_contracts%ROWTYPE;t public.nrs_bo_tasks%ROWTYPE;pol nrs_bo_private.runtime_policy%ROWTYPE;w uuid;enabled bool;used bigint;cap int;f uuid;
 BEGIN
@@ -183,14 +183,19 @@ BEGIN
  PERFORM 1 FROM public.nrs_workspaces WHERE id=w AND NOT paused FOR UPDATE;
  IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'reason','workspace paused'); END IF;
  SELECT * INTO pol FROM nrs_bo_private.runtime_policy WHERE id=1 FOR SHARE;
- IF NOT coalesce(pol.enabled,false) OR pol.allowed_workspace IS DISTINCT FROM w OR pol.qualification_expires<=now() THEN RETURN jsonb_build_object('ok',false,'reason','frontier deployment/qualification disabled'); END IF;
- SELECT * INTO j FROM public.nrs_bo_frontier_jobs WHERE id=p_job FOR UPDATE;
+ IF NOT coalesce(pol.enabled,false) OR pol.allowed_workspace IS DISTINCT FROM w OR pol.qualification_expires IS NULL OR pol.qualification_expires<=now() THEN RETURN jsonb_build_object('ok',false,'reason','frontier deployment/qualification disabled'); END IF;
+ SELECT * INTO j FROM public.nrs_bo_frontier_jobs WHERE id=p_job AND period_id=p_period FOR UPDATE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('ok',false,'reason','period mismatch'); END IF;
  IF j.state<>'queued' THEN RETURN jsonb_build_object('ok',false,'reason','not queued; never automatically retry dispatched work'); END IF;
  SELECT * INTO p FROM public.nrs_bo_periods WHERE id=j.period_id AND workspace_id=w FOR UPDATE;
  SELECT * INTO c FROM public.nrs_bo_contracts WHERE id=p.contract_id AND workspace_id=w;
  SELECT * INTO t FROM public.nrs_bo_tasks WHERE id=j.task_id AND contract_id=c.id AND workspace_id=w;
  IF NOT FOUND OR t.state<>'escalated' OR t.kind<>'response_draft' OR t.evidence_mode<>'model_not_qualified' OR NOT nrs_bo_private.contract_current(c) OR NOT ('response_draft'=ANY(c.scope)) THEN RETURN jsonb_build_object('ok',false,'reason','authority or scoped task unavailable'); END IF;
  IF p.frozen OR p.funding_state<>'funded' OR NOT p.verified_live OR p.observed_at IS NULL OR p.observed_at<now()-interval '5 minutes' OR current_date<p.starts_on OR current_date>=p.ends_on THEN RETURN jsonb_build_object('ok',false,'reason','fresh live available funds and current period required'); END IF;
+ IF EXISTS(SELECT 1 FROM public.nrs_bo_frontier_jobs x WHERE x.period_id=p.id AND x.state='dispatched' AND x.dispatched_at<now()-interval '5 minutes') THEN
+  UPDATE public.nrs_bo_periods SET frozen=true,funding_reason='Stale dispatched work requires manual provider reconciliation' WHERE id=p.id;
+  RETURN jsonb_build_object('ok',false,'reason','stale unresolved dispatch');
+ END IF;
  cap:=least(p.model_cap_cents,greatest(0,p.net_cents-p.other_reserve_cents));
  SELECT coalesce(sum(CASE WHEN state IN ('dispatched','uncertain') THEN greatest(reserved_cents,charged_cents) ELSE charged_cents END),0) INTO used FROM public.nrs_bo_frontier_jobs WHERE period_id=p.id;
  IF used+pol.reservation_cents>cap THEN RETURN jsonb_build_object('ok',false,'reason','insufficient unreserved customer-funded budget'); END IF;
@@ -213,7 +218,7 @@ BEGIN
  SELECT * INTO c FROM public.nrs_bo_contracts WHERE id=p.contract_id;
  -- Do not release a reservation on lost/ambiguous provider response. No automatic second call.
  IF p_cost_cents IS NULL OR p_cost_cents<0 OR p_generation IS NULL OR char_length(p_generation) NOT BETWEEN 3 AND 200 THEN
-  UPDATE public.nrs_bo_frontier_jobs SET state='uncertain',finished_at=now() WHERE id=p_job;
+  UPDATE public.nrs_bo_frontier_jobs SET state='uncertain',finished_at=now(),provider_generation_id=CASE WHEN char_length(p_generation) BETWEEN 3 AND 200 THEN p_generation ELSE NULL END WHERE id=p_job;
   UPDATE public.nrs_bo_periods SET frozen=true,funding_reason='Unreconciled provider dispatch; manual cost reconciliation required' WHERE id=p.id;
   INSERT INTO public.nrs_bo_intel_receipts(workspace_id,period_id,job_id,kind,evidence) VALUES(w,p.id,j.id,'job.uncertain',jsonb_build_object('reserved_cents',j.reserved_cents));
   RETURN jsonb_build_object('state','uncertain');
@@ -221,7 +226,7 @@ BEGIN
  valid:=coalesce(jsonb_typeof(p_result)='object' AND p_result-'draft'-'needs_review'-'review_reason'='{}'::jsonb AND p_result->'needs_review'='true'::jsonb
   AND jsonb_typeof(p_result->'draft')='string' AND char_length(btrim(p_result->>'draft')) BETWEEN 1 AND 5000
   AND jsonb_typeof(p_result->'review_reason')='string' AND char_length(btrim(p_result->>'review_reason')) BETWEEN 5 AND 1000 AND octet_length(p_result::text)<=12000,false);
- v_state:=CASE WHEN p_cost_cents>j.reserved_cents OR NOT valid OR p.frozen OR p.funding_state<>'funded' OR NOT nrs_bo_private.contract_current(c) THEN 'blocked' ELSE 'review' END;
+ v_state:=CASE WHEN p_cost_cents>j.reserved_cents OR NOT valid OR p.frozen OR p.funding_state<>'funded' OR NOT nrs_bo_private.contract_current(c) OR NOT EXISTS(SELECT 1 FROM public.nrs_bo_tasks t WHERE t.id=j.task_id AND t.state='escalated') OR EXISTS(SELECT 1 FROM public.nrs_workspaces WHERE id=w AND paused) OR NOT coalesce((SELECT global_execution_enabled FROM public.nrs_controls WHERE id=1),false) THEN 'blocked' ELSE 'review' END;
  IF p_cost_cents>j.reserved_cents THEN UPDATE public.nrs_bo_periods SET frozen=true,funding_reason='Provider cost exceeded reservation; manual reconciliation required' WHERE id=p.id; END IF;
  UPDATE public.nrs_bo_frontier_jobs SET state=v_state,charged_cents=p_cost_cents,provider_generation_id=p_generation,result=CASE WHEN v_state='review' THEN p_result ELSE NULL END,finished_at=now() WHERE id=p_job;
  INSERT INTO public.nrs_bo_intel_receipts(workspace_id,period_id,job_id,kind,evidence) VALUES(w,p.id,j.id,'job.finished',jsonb_build_object('state',v_state,'charged_cents',p_cost_cents,'reserved_cents',j.reserved_cents,'schema_valid',valid));
@@ -230,12 +235,12 @@ END $$;
 
 -- Service role gets narrow entrypoints, not private policy write access.
 GRANT USAGE ON SCHEMA nrs_bo_private TO service_role;
-REVOKE ALL ON FUNCTION nrs_bo_private.processor_context(uuid),nrs_bo_private.bind_checkout(uuid,text),nrs_bo_private.observe_funding(uuid,jsonb),nrs_bo_private.claim_frontier(uuid),nrs_bo_private.finish_frontier(uuid,uuid,text,int,jsonb) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION nrs_bo_private.processor_context(uuid),nrs_bo_private.bind_checkout(uuid,text),nrs_bo_private.observe_funding(uuid,jsonb),nrs_bo_private.claim_frontier(uuid),nrs_bo_private.finish_frontier(uuid,uuid,text,int,jsonb) TO service_role;
+REVOKE ALL ON FUNCTION nrs_bo_private.processor_context(uuid),nrs_bo_private.bind_checkout(uuid,text),nrs_bo_private.observe_funding(uuid,jsonb),nrs_bo_private.claim_frontier(uuid,uuid),nrs_bo_private.finish_frontier(uuid,uuid,text,int,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION nrs_bo_private.processor_context(uuid),nrs_bo_private.bind_checkout(uuid,text),nrs_bo_private.observe_funding(uuid,jsonb),nrs_bo_private.claim_frontier(uuid,uuid),nrs_bo_private.finish_frontier(uuid,uuid,text,int,jsonb) TO service_role;
 CREATE FUNCTION public.nrs_bo_processor_context(p_period uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.processor_context(p_period) $$;
 CREATE FUNCTION public.nrs_bo_bind_checkout(p_period uuid,p_session text) RETURNS bool LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.bind_checkout(p_period,p_session) $$;
 CREATE FUNCTION public.nrs_bo_observe_funding(p_period uuid,p_snapshot jsonb) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.observe_funding(p_period,p_snapshot) $$;
-CREATE FUNCTION public.nrs_bo_claim_frontier(p_job uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.claim_frontier(p_job) $$;
+CREATE FUNCTION public.nrs_bo_claim_frontier(p_job uuid,p_period uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.claim_frontier(p_job,p_period) $$;
 CREATE FUNCTION public.nrs_bo_finish_frontier(p_job uuid,p_fence uuid,p_generation text,p_cost_cents int,p_result jsonb) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.finish_frontier(p_job,p_fence,p_generation,p_cost_cents,p_result) $$;
-REVOKE ALL ON FUNCTION public.nrs_bo_processor_context(uuid),public.nrs_bo_bind_checkout(uuid,text),public.nrs_bo_observe_funding(uuid,jsonb),public.nrs_bo_claim_frontier(uuid),public.nrs_bo_finish_frontier(uuid,uuid,text,int,jsonb) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.nrs_bo_processor_context(uuid),public.nrs_bo_bind_checkout(uuid,text),public.nrs_bo_observe_funding(uuid,jsonb),public.nrs_bo_claim_frontier(uuid),public.nrs_bo_finish_frontier(uuid,uuid,text,int,jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.nrs_bo_processor_context(uuid),public.nrs_bo_bind_checkout(uuid,text),public.nrs_bo_observe_funding(uuid,jsonb),public.nrs_bo_claim_frontier(uuid,uuid),public.nrs_bo_finish_frontier(uuid,uuid,text,int,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.nrs_bo_processor_context(uuid),public.nrs_bo_bind_checkout(uuid,text),public.nrs_bo_observe_funding(uuid,jsonb),public.nrs_bo_claim_frontier(uuid,uuid),public.nrs_bo_finish_frontier(uuid,uuid,text,int,jsonb) TO service_role;
