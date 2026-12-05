@@ -44,7 +44,8 @@ BEGIN
  IF p_consent IS DISTINCT FROM true OR p_key IS NULL OR coalesce(p_trap,'')<>'' THEN RAISE EXCEPTION 'invalid request' USING ERRCODE='22023'; END IF;
  -- Global and per-address limits serialize concurrent submissions (not proof of identity).
  PERFORM pg_advisory_xact_lock(hashtext('nrs_service_demand_submit_v1'));
- IF EXISTS(SELECT 1 FROM public.nrs_service_demand WHERE request_key=p_key) THEN RETURN true; END IF;
+ IF EXISTS(SELECT 1 FROM public.nrs_service_demand WHERE request_key=p_key AND contact_email=v_email AND category=p_category AND city=v_city AND state=upper(btrim(p_state)) AND zip=btrim(p_zip) AND request_text=btrim(p_request)) THEN RETURN true; END IF;
+ IF EXISTS(SELECT 1 FROM public.nrs_service_demand WHERE request_key=p_key) THEN RAISE EXCEPTION 'request conflict' USING ERRCODE='22023'; END IF;
  IF (SELECT count(*) FROM public.nrs_service_demand WHERE created_at>now()-interval '24 hours')>=200
   OR (SELECT count(*) FROM public.nrs_service_demand WHERE contact_email=v_email AND created_at>now()-interval '24 hours')>=3 THEN
   RAISE EXCEPTION 'request limit reached; please contact support' USING ERRCODE='54000'; END IF;
@@ -82,7 +83,7 @@ GRANT EXECUTE ON FUNCTION public.nrs_review_service_demand(uuid,text,text) TO au
 -- No inactive QA storefronts; doc presence is NOT independent verification or available capacity.
 CREATE FUNCTION public.nrs_growth_density()
  RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE v_rows jsonb;v_channels jsonb;
+DECLARE v_rows jsonb;v_channels jsonb;v_zips jsonb;
 BEGIN
  IF auth.uid() IS NULL OR NOT public.nrs_is_admin() THEN RAISE EXCEPTION 'admin only' USING ERRCODE='42501'; END IF;
  WITH active_stores AS (
@@ -118,7 +119,18 @@ BEGIN
  ) SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY uncovered_qualified DESC,qualified DESC,requests DESC,city,category),'[]'::jsonb) INTO v_rows FROM combined c;
  SELECT coalesce(jsonb_agg(to_jsonb(c) ORDER BY requests DESC,source),'[]'::jsonb) INTO v_channels
  FROM (SELECT source,count(*) FILTER(WHERE status<>'rejected') AS requests,count(*) FILTER(WHERE status='qualified') AS qualified FROM public.nrs_service_demand WHERE created_at>=now()-interval '30 days' GROUP BY source)c;
- RETURN jsonb_build_object('observed_at',now(),'window_days',30,'markets',v_rows,'channels',v_channels,'evidence','customer_reported_intake_and_operating_records');
+ SELECT coalesce(jsonb_agg(to_jsonb(z) ORDER BY qualified DESC,requests DESC,state,city,category,zip),'[]'::jsonb) INTO v_zips
+ FROM (
+  SELECT d.category,d.city,d.state,d.zip,count(*) FILTER(WHERE d.status<>'rejected') AS requests,
+   count(*) FILTER(WHERE d.status='qualified') AS qualified,
+   count(*) FILTER(WHERE d.status='qualified' AND d.cadence='recurring') AS qualified_recurring,
+   EXISTS(SELECT 1 FROM public.nrs_storefronts s JOIN public.nrs_workspaces w ON w.id=s.workspace_id
+    WHERE s.active AND NOT w.paused AND s.enterprise_type=d.category AND lower(regexp_replace(btrim(s.city),'[[:space:]]+',' ','g'))=d.city
+      AND s.state=d.state AND d.zip=ANY(s.service_zips)) AS configured_coverage
+  FROM public.nrs_service_demand d WHERE d.created_at>=now()-interval '30 days' AND d.status<>'rejected'
+  GROUP BY d.category,d.city,d.state,d.zip
+ ) z;
+ RETURN jsonb_build_object('observed_at',now(),'window_days',30,'markets',v_rows,'channels',v_channels,'zips',v_zips,'evidence','customer_reported_intake_and_operating_records');
 END $$;
 REVOKE ALL ON FUNCTION public.nrs_growth_density() FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.nrs_growth_density() TO authenticated;
