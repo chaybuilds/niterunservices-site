@@ -4,6 +4,7 @@
  const root=document.querySelector('[data-app]');if(!root)return;
  const {auth,db,runWorker,runAudit,newKey}=window.NRS;
  const BASE=location.pathname.replace(/app\/?$/,'');
+ let insights,requests;
  const INDUSTRIES={restaurants:'Restaurants',cafes:'Cafes',dentists:'Dental practices',gyms:'Gyms & fitness',auto_repair:'Auto repair',hair_salons:'Hair salons',
   beauty:'Beauty businesses',real_estate:'Real estate offices',law_firms:'Law firms',accountants:'Accounting firms',insurance_agents:'Insurance agencies',
   hotels:'Hotels',veterinary:'Veterinary clinics',car_dealers:'Car dealerships',contractors:'Trades & contractors'};
@@ -46,22 +47,27 @@
 
  // ---------- data
  async function load(){
-  const w='workspace_id=eq.'+S.ws.id;
+  const ticket=requests.begin(),workspaceId=S.ws.id;
+  const w='workspace_id=eq.'+workspaceId;
   const r=await Promise.all([db.select('nrs_business_profiles',w+'&select=*'),db.select('nrs_service_instances',w+'&select=*'),
    db.select('nrs_objectives',w+'&order=created_at.desc&select=*'),db.select('nrs_workflow_runs',w+'&order=created_at.desc&limit=40&select=*'),
    db.select('nrs_opportunities',w+'&order=score.desc,name.asc&limit=300&select=*'),db.select('nrs_approvals',w+'&order=created_at.desc&limit=150&select=*'),
    db.select('nrs_audit_events',w+'&order=id.desc&limit=150&select=*'),db.select('nrs_controls','id=eq.1&select=global_execution_enabled,reason'),
    db.select('nrs_offerings',w+'&select=*'),db.select('nrs_orders',w+'&order=created_at.desc&limit=200&select=*'),
    db.select('nrs_financial_entries',w+'&order=occurred_on.desc,created_at.desc&limit=500&select=*'),db.select('nrs_proposals',w+'&order=created_at.desc&limit=100&select=*'),
-   db.select('nrs_workspaces','id=eq.'+S.ws.id+'&select=*')]);
+   db.select('nrs_workspaces','id=eq.'+workspaceId+'&select=*')]);
+  if(!requests.isCurrent(ticket)||S.ws.id!==workspaceId)return false;
+  if(!r[12][0]||r[12][0].id!==workspaceId)throw new Error('Workspace access is no longer available.');
   [S.profile]=r[0];S.inst=r[1];S.obj=r[2];S.runs=r[3];S.opps=r[4];S.aps=r[5];S.audit=r[6];S.ctl=r[7][0]||null;S.offerings=r[8];S.orders=r[9];S.fin=r[10];S.props=r[11];
-  if(r[12][0])S.ws={...r[12][0],role:S.ws.role};
+  S.ws={...r[12][0],role:S.ws.role};
+  return true;
  }
- async function refresh(){await load();render()}
+ async function refresh(){if(await load())await render()}
 
  // ---------- boot
  async function boot(){
   try{
+   insights=await import('./workspace-insights.js');requests=insights.latestRequest();
    S.user=await auth.user();
    if(!S.user){location.replace(BASE+'login/'+location.search);return}
    const [defs,cat,caps,dist,mem,adm,apps]=await Promise.all([db.select('nrs_service_definitions','select=*'),db.select('nrs_catalog_items','select=*&order=sort.asc'),
@@ -170,9 +176,17 @@
  function partnerOnly(){root.replaceChildren(h('div',{class:'onb'},network(true)))}
 
  // ---------- background work
- let polling=null;
- function poll(){if(polling)return;polling=setInterval(async()=>{try{await refresh();
-  if(!S.runs.some(r=>['queued','running'].includes(r.state))&&!S.orders.some(o=>['requested','producing'].includes(o.status))){clearInterval(polling);polling=null}}catch{}},4000)}
+ let polling=null,pollBusy=false;
+ function poll(){if(polling)return;polling=setInterval(async()=>{
+  if(pollBusy||S.busy.size)return;
+  pollBusy=true;
+  try{if(!await load())return;
+   const page=(location.hash.slice(1)||'overview').split('/')[0];
+   // Only update read-only views automatically. Never discard unsaved edits.
+   if(['overview','workforce'].includes(page))await render();
+   if(!S.runs.some(r=>['queued','running'].includes(r.state))&&!S.orders.some(o=>['requested','producing'].includes(o.status))){clearInterval(polling);polling=null;if(!['overview','workforce'].includes(page))toast('Background work updated. Refresh this section to see the latest status.','good')}
+  }catch(e){/* The next bounded poll or manual refresh may recover. */}finally{pollBusy=false}
+ },4000)}
  async function research(runId,token){toast('Research department working. Usually 20–60 seconds.');poll();
   const w=await runWorker(runId,token);await refresh();
   if(w.data&&w.data.ok)toast(w.data.summary?`Found ${w.data.summary.kept} businesses, ${w.data.summary.verified} verified websites.`:'No businesses found in that market.','good');
@@ -204,9 +218,8 @@
  function banner(){const out=[];
   if(S.ctl&&!S.ctl.global_execution_enabled)out.push(h('div',{class:'alert bad'},'Platform-wide emergency stop is on. No work can run. ',S.ctl.reason||''));
   if(S.ws.paused)out.push(h('div',{class:'alert warn'},'This business is paused. Resume it in Settings.'));return out}
- const blocked=()=>!manager()||S.ws.paused||(S.ctl&&!S.ctl.global_execution_enabled);
- function totals(){const t={revenue:0,refund:0,expense:0,wholesale_cost:0,commission_income:0};for(const e of S.fin)t[e.kind]+=e.amount_cents;
-  t.gross=t.revenue+t.commission_income-t.refund-t.wholesale_cost;t.net=t.gross-t.expense;return t}
+ const blocked=()=>!manager()||S.ws.paused||S.ctl?.global_execution_enabled!==true;
+ function totals(){return insights.summarizeLedger(S.fin,S.ws.id).combined}
  function objectiveCard(o){
   const runs=S.runs.filter(r=>r.objective_id===o.id),last=runs[0],active=runs.some(r=>['queued','running'].includes(r.state));
   return h('article',{class:'obj'},h('div',{class:'obj-head'},h('div',{},h('h3',{},o.title),h('p',{class:'muted'},`${INDUSTRIES[o.icp.industry]||o.icp.industry} · ${o.icp.city}, ${o.icp.state} · ${o.icp.radius_km} km`)),sp(o.status)),
@@ -222,13 +235,16 @@
    p.status==='proposed'&&manager()?h('div',{class:'obj-foot'},h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('p'+p.id,async()=>{await db.rpc('nrs_decide_proposal',{p_proposal:p.id,p_decision:'accepted'});await refresh();toast('Accepted.','good')})},'Accept'),
     h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>guard('p'+p.id,async()=>{await db.rpc('nrs_decide_proposal',{p_proposal:p.id,p_decision:'dismissed'});await refresh()})},'Dismiss')):null)}
  function overview(){
-  const j=journey(),t=totals();
+  const j=journey(),q=insights.workspaceInsights(S),t=q.finance.combined;
   const k=(n,l)=>h('div',{class:'kpi'},h('strong',{},String(n)),h('span',{},l));
   const open=S.props.filter(p=>p.status==='proposed'),act=S.obj.filter(o=>o.status==='active');
   return [head(brand(),(def()?def().name:'')+(S.profile&&S.profile.tagline?' · '+S.profile.tagline:'')),...banner(),
    card('Your business journey',j.el,j.nextI>=0?h('p',{class:'muted'},'Next: ',h('b',{},NEXT[j.nextI]||'')):h('p',{class:'muted'},'Every step has been completed at least once. Keep improving from evidence.')),
+   card('Action center',h('p',{class:'muted'},'Prioritized next steps based on your current workspace records. Nothing is executed automatically.'),h('div',{class:'stack'},...q.actions.slice(0,6).map(a=>h('div',{class:'svc-row'},h('div',{},h('h3',{},a.title),h('p',{class:'muted'},a.detail)),h('a',{class:'btn btn-outline-dark btn-sm',href:a.href},a.label))))),
    h('div',{class:'kpis'},k(S.opps.length,'Prospects discovered'),k(S.opps.filter(o=>o.website_verified).length,'Websites verified'),k(S.orders.filter(o=>o.status==='delivered').length,'Orders delivered'),
-    k(S.aps.filter(a=>a.status==='pending').length,'Awaiting approval'),h('div',{class:'kpi'},h('strong',{class:'money'},usd(t.revenue)),h('span',{},'Revenue reported'))),
+    k(S.aps.filter(a=>a.status==='pending').length,'Awaiting approval'),h('div',{class:'kpi'},h('strong',{class:'money'},usd(t.revenue)),h('span',{},'Revenue recorded'))),
+   q.samples.length?h('p',{class:'muted small'},'Dashboard counts use loaded records; the '+q.samples.join(', ')+' view may be limited.'):null,
+   card('Financial evidence',h('div',{class:'kpis'},k(usd(q.finance.reported.revenue+q.finance.reported.commission_income),'Self-reported income'),k(usd(q.finance.verified.revenue+q.finance.verified.commission_income),'Verified income'),k(q.counts.readyOffers,'Available selected offerings')),h('p',{class:'muted small'},'Income here is recorded gross revenue and commission income, not profit or a payout.')),
    card('Active objectives',act.length?h('div',{class:'stack'},...act.map(objectiveCard)):empty('No active objectives.')),
    card('Open proposals',open.length?h('div',{class:'stack'},...open.slice(0,3).map(proposalCard)):empty('No open proposals. Generate them in Intelligence.'))]}
  function objectiveForm(){
@@ -361,14 +377,15 @@
     (R.recommendations||[]).length?h('div',{},h('h2',{class:'mt'},'Recommended next steps'),h('ul',{},...R.recommendations.map(r=>h('li',{},h('b',{},item(r.item).name+' ('+offer(r.item)+')'),' — ',r.reason)))):null,
     h('div',{class:'report-foot'},R.method||'',' Facts: HTTP '+((R.facts&&R.facts.status)??'—')+', response '+((R.facts&&R.facts.response_ms)??'—')+' ms',d.content_sha256?', page fingerprint '+d.content_sha256.slice(0,16)+'…':'','.'))]}
  function performance(){
-  const t=totals();
+  const ledger=insights.summarizeLedger(S.fin,S.ws.id),t=ledger.combined;
   const kind=h('select',{'aria-label':'Entry type'},...[['revenue','Revenue'],['refund','Refund'],['expense','Expense'],['wholesale_cost','Wholesale cost'],['commission_income','Commission income']].map(([a,b])=>h('option',{value:a},b)));
   const amt=h('input',{type:'number',min:0,step:'0.01',placeholder:'Amount ($)','aria-label':'Amount'}),dt=h('input',{type:'date','aria-label':'Date'}),memo=h('input',{maxlength:300,placeholder:'Memo','aria-label':'Memo'});dt.value=new Date().toISOString().slice(0,10);
   const k=(l,v,neg)=>h('div',{class:'kpi'},h('strong',{class:'money'+(neg&&v<0?' neg':'')},usd(v)),h('span',{},l));
   const paidSales=new Set(S.fin.filter(e=>e.kind==='revenue'&&e.amount_cents>0).map(e=>e.order_id||e.id)).size;
   return [head('Performance','Amounts are reported by you until a payment processor verifies them.'),
+   card('Financial evidence',h('div',{class:'kpis'},k('Self-reported gross income',ledger.reported.revenue+ledger.reported.commission_income),k('Verified gross income',ledger.verified.revenue+ledger.verified.commission_income)),h('p',{class:'muted small'},'The combined ledger includes both categories; self-reported amounts are not independently verified.'),ledger.mayBeTruncated?h('p',{class:'muted'},'Only the latest 500 ledger entries are loaded. Totals below are for the displayed sample, not lifetime totals.'):null),
    h('div',{class:'kpis'},k('Revenue',t.revenue+t.commission_income),k('Refunds',t.refund),k('Wholesale cost',t.wholesale_cost),k('Gross profit',t.gross,true),k('Expenses',t.expense),k('Net',t.net,true)),
-   card('Commercial outcomes',h('div',{class:'kpis'},...[[S.opps.length,'Prospects'],[S.aps.filter(a=>a.status==='approved').length,'Outreach approved'],[S.orders.filter(o=>o.status==='delivered').length,'Orders delivered'],[paidSales,'Paid sales']]
+   card('Commercial outcomes',h('div',{class:'kpis'},...[[S.opps.length,'Prospects'],[S.aps.filter(a=>a.status==='approved').length,'Outreach approved'],[S.orders.filter(o=>o.status==='delivered').length,'Orders delivered'],[paidSales,'Recorded sales']]
     .map(([n,l])=>h('div',{class:'kpi'},h('strong',{},String(n)),h('span',{},l))))),
    manager()?card('Record an entry',h('div',{class:'row'},kind,amt,dt,memo,h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('fin',async()=>{
     const c=Math.round(Number(amt.value||0)*100);if(!amt.value||!(c>=0))throw new Error('Enter an amount.');
@@ -431,6 +448,7 @@
    ...NAV.map(([k,t])=>h('a',{href:'#'+k,class:(k===key||(key==='report'&&k==='orders'))?'on':'','aria-current':k===key?'page':null},t,
     k==='pipeline'&&pend?h('span',{class:'count'},String(pend)):null,k==='intelligence'&&openP?h('span',{class:'count'},String(openP)):null)));
   const main=h('div',{class:'app-main'},h('p',{class:'muted'},'Loading…'));
+  nav.append(h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:()=>guard('manual-refresh',async()=>{await refresh();toast('Workspace refreshed.','good')})},'Refresh workspace'));
   root.replaceChildren(h('div',{class:'app-grid'},nav,main));
   try{const c=key==='report'?await report(arg):key==='activity'?await activity(arg):VIEWS[key]();main.replaceChildren(...[].concat(c))}
   catch(e){main.replaceChildren(empty('Could not load this section: '+errMsg(e)))}
