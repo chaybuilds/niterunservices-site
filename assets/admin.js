@@ -14,7 +14,7 @@
   const user=await auth.user();if(!user){location.replace(BASE+'login/');return}
   const adm=await db.select('nrs_admins','user_id=eq.'+user.id+'&select=user_id');
   if(!adm.length){root.replaceChildren(h('div',{class:'app-loading'},h('h1',{},'Not authorized'),h('p',{},'The control center is for platform administrators.'),h('a',{class:'btn btn-primary',href:BASE+'app/'},'Go to your dashboard')));return}
-  const [buyers,tasks,pays,ctl,ws,runs,audit,defs,caps,apps,orders]=await Promise.all([db.select('nrs_buyer_requests','select=*&order=created_at.desc&limit=100'),db.select('nrs_tasks','select=*&order=created_at.desc&limit=60'),db.select('nrs_payment_events','select=*&order=received_at.desc&limit=30'),db.select('nrs_controls','id=eq.1&select=*'),db.select('nrs_workspaces','select=*&order=created_at.desc&limit=200'),
+  const [stores,offers,owners,buyers,tasks,pays,ctl,ws,runs,audit,defs,caps,apps,orders]=await Promise.all([db.select('nrs_storefronts','select=*&order=created_at.asc'),db.select('nrs_franchise_offers','select=*&order=created_at.desc&limit=10'),db.select('nrs_owner_applications','select=*&order=created_at.desc&limit=200'),db.select('nrs_buyer_requests','select=*&order=created_at.desc&limit=100'),db.select('nrs_tasks','select=*&order=created_at.desc&limit=60'),db.select('nrs_payment_events','select=*&order=received_at.desc&limit=30'),db.select('nrs_controls','id=eq.1&select=*'),db.select('nrs_workspaces','select=*&order=created_at.desc&limit=200'),
    db.select('nrs_workflow_runs','select=*&order=created_at.desc&limit=50'),db.select('nrs_audit_events','select=*&order=id.desc&limit=60'),db.select('nrs_service_definitions','select=id,name,availability,version'),
    db.select('nrs_capabilities','select=*&order=department.asc,id.asc'),db.select('nrs_partner_applications','select=*&order=created_at.desc&limit=100'),db.select('nrs_orders','select=id,workspace_id,item_id,client_name,status,created_at&order=created_at.desc&limit=50')]);
   const MAT=['planned','in_development','implemented','tested','commercially_available','independently_verified'];
@@ -39,6 +39,12 @@
    h('section',{class:'panel'},h('h2',{},'Capability maturity'),h('p',{class:'muted'},'Commercially available and independently verified require written evidence. Every change is audited.'),h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Capability','Maturity','Evidence',''].map(t=>h('th',{},t)))),h('tbody',{},...caps.map(capRow))))),
    h('section',{class:'panel'},h('h2',{},'Partner applications (',String(apps.length),')'),apps.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Company','Offer','Commission','Contact','Status'].map(t=>h('th',{},t)))),
     h('tbody',{},...apps.map(a=>h('tr',{},h('td',{},a.company,h('div',{class:'muted small'},a.website)),h('td',{class:'wrapcell'},a.offer),h('td',{},a.proposed_commission),h('td',{},a.contact_email),h('td',{},pill(a.status,'st-dev'))))))):h('p',{class:'empty'},'No applications yet.')),
+   h('section',{class:'panel'},h('h2',{},'Service companies (',String(stores.length),')'),h('p',{class:'muted'},'Card payments settle to the platform Stripe account, so turn them on only for companies NiteRun itself runs until Stripe Connect is set up.'),
+    stores.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Company','Type','Area','Taking bookings','Card payments',''].map(t=>h('th',{},t)))),
+     h('tbody',{},...stores.map(f=>h('tr',{},h('td',{},f.brand,h('div',{class:'muted small'},f.slug)),h('td',{},f.enterprise_type),h('td',{},f.city+', '+f.state),h('td',{},f.active?'yes':'no'),
+      h('td',{},f.card_payments?pill('on','st-live'):pill('off','st-plan')),h('td',{},h('button',{class:'linklike',type:'button',onclick:async()=>{try{await db.rpc('nrs_admin_set_card_payments',{p_workspace:f.workspace_id,p_on:!f.card_payments});render()}catch(e){msg(e.message,'error')}}},f.card_payments?'Turn off':'Turn on')))))))
+    :h('p',{class:'empty'},'No service companies yet.')),
+   ownerSection(offers,owners),
    h('section',{class:'panel'},h('h2',{},'Buyer requests (',String(buyers.length),')'),h('p',{class:'muted'},'Approve only real, specific purchasing requests. Approved requests are shown to operators without contact details.'),
     buyers.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Received','Company','Need','Budget','Status',''].map(t=>h('th',{},t)))),
      h('tbody',{},...buyers.map(b=>h('tr',{},h('td',{},fmt(b.created_at)),h('td',{},b.company,h('div',{class:'muted small'},b.contact_name+' · '+b.contact_email)),h('td',{class:'wrapcell'},b.category+': '+b.description),
@@ -62,5 +68,39 @@
    h('section',{class:'panel'},h('h2',{},'Audit log'),h('ol',{class:'timeline'},...audit.map(e=>{const w=ws.find(x=>x.id===e.workspace_id);return h('li',{},h('div',{class:'tl-head'},h('strong',{},e.event),h('time',{},fmt(e.created_at))),
     h('p',{class:'muted small'},(w?w.name:'platform')+' · '+e.actor_type+(e.reason?' · '+e.reason:'')))})))));
  }
+
+ function ownerSection(offers,owners){
+  const active=offers.find(o=>o.active);
+  const v={version:'',attorney:'',cleared:new Date().toISOString().slice(0,10),initial:'',monthly:'',royalty:'0',wait:'14',summary:''};
+  const i=(k,a={})=>{const el=h('input',a);el.value=v[k];el.addEventListener('input',()=>v[k]=el.value);return el};
+  const pdf=h('input',{type:'file',accept:'application/pdf','aria-label':'Disclosure document PDF'});
+  const st=h('div',{class:'form-status',role:'status','aria-live':'polite'});
+  const save=h('button',{class:'btn btn-primary btn-sm',type:'button',onclick:async()=>{
+   if(!pdf.files[0]){st.className='form-status error';st.textContent='Attach the attorney-cleared disclosure document (PDF).';return}
+   if(v.version.trim().length<1||v.attorney.trim().length<2){st.className='form-status error';st.textContent='Enter the version and the attorney or firm that cleared it.';return}
+   save.disabled=true;st.className='form-status pending';st.textContent='Saving…';
+   try{const id=await db.rpc('nrs_admin_set_offer',{p_version:v.version,p_attorney:v.attorney,p_cleared_on:v.cleared,p_initial:Math.round(Number(v.initial||0)*100),p_monthly:Math.round(Number(v.monthly||0)*100),
+     p_royalty:Number(v.royalty||0),p_wait_days:Number(v.wait||14),p_summary:v.summary,p_active:true});
+    const data=await new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result));r.onerror=rej;r.readAsDataURL(pdf.files[0])});
+    const s=await auth.session();const r=await fetch(window.NRS.config.ops,{method:'POST',headers:{'content-type':'application/json',apikey:window.NRS.config.key,authorization:'Bearer '+(s?s.access_token:'')},
+     body:JSON.stringify({action:'owner_fdd_upload',offer_id:id,data})});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||'Upload failed');render()}
+   catch(e){save.disabled=false;st.className='form-status error';st.textContent=e.message}}},'Save offer and upload document');
+  const appAct=(a,action)=>async()=>{try{const t=await db.rpc('nrs_admin_owner_app',{p_app:a.id,p_action:action});
+   if(t){const url=location.origin+BASE+'own/disclosure/?t='+t;try{await navigator.clipboard.writeText(url)}catch{}prompt('Disclosure link for '+a.name+' (copied if your browser allows). Send it to them:',url)}render()}catch(e){msg(e.message,'error')}};
+  return h('section',{class:'panel'},h('h2',{},'Owner buy-in (franchise)'),
+   active?h('p',{},'Active offer: version ',h('b',{},active.version),' · cleared by ',active.attorney,' on ',active.cleared_on,' · document ',active.fdd_path?pill('uploaded','st-live'):pill('missing','st-bad'),
+    ' · fees ',(active.initial_fee_cents/100).toLocaleString('en-US',{style:'currency',currency:'USD'}),' + ',(active.monthly_fee_cents/100).toLocaleString('en-US',{style:'currency',currency:'USD'}),'/mo · wait ',String(active.wait_days),' days')
+    :h('p',{class:'muted'},'No active offer. Applications are collected; nobody can receive a disclosure document or pay until an offer with its document is saved here.'),
+   h('details',{},h('summary',{class:'linklike'},active?'Replace the offer':'Set up the offer'),h('div',{class:'stack mt'},
+    h('div',{class:'row'},h('label',{},'Version ',i('version',{maxlength:40,placeholder:'2026-12'})),h('label',{},'Cleared by ',i('attorney',{maxlength:160,placeholder:'Attorney or firm'})),h('label',{},'On ',i('cleared',{type:'date'}))),
+    h('div',{class:'row'},h('label',{},'Initial fee $ ',i('initial',{type:'number',min:0})),h('label',{},'Monthly fee $ ',i('monthly',{type:'number',min:0})),h('label',{},'Royalty % ',i('royalty',{type:'number',min:0,max:50,step:'0.1'})),h('label',{},'Wait days ',i('wait',{type:'number',min:14}))),
+    h('label',{},'Summary shown on /own/ ',i('summary',{maxlength:2000})),h('label',{},'Disclosure document (PDF) ',pdf),save,st)),
+   owners.length?h('div',{class:'table-wrap mt'},h('table',{},h('thead',{},h('tr',{},...['Applied','Applicant','Market','Status','Receipt / eligible',''].map(t=>h('th',{},t)))),
+    h('tbody',{},...owners.map(a=>h('tr',{},h('td',{},fmt(a.created_at)),h('td',{},a.name,h('div',{class:'muted small'},a.email+(a.phone?' · '+a.phone:''))),h('td',{},a.city+', '+a.state+' · '+a.enterprise_type,h('div',{class:'muted small'},a.capital_range||'')),
+     h('td',{},pill(a.status.replace('_',' '),a.status==='signed'?'st-live':a.status==='declined'?'st-plan':'st-dev')),h('td',{class:'small'},a.fdd_received_at?fmt(a.fdd_received_at)+' → '+fmt(a.eligible_at):'—'),
+     h('td',{},h('span',{class:'row-actions'},['applied','disclosure_sent'].includes(a.status)?h('button',{class:'linklike',type:'button',onclick:appAct(a,'send_disclosure')},a.status==='applied'?'Send disclosure':'New link'):null,
+      a.status==='disclosure_received'?h('button',{class:'linklike',type:'button',onclick:appAct(a,'approve')},'Approve'):null,
+      !['signed','declined'].includes(a.status)?h('button',{class:'linklike',type:'button',onclick:appAct(a,'decline')},'Decline'):null)))))))
+   :h('p',{class:'empty'},'No owner applications yet.'))}
  render().catch(e=>root.replaceChildren(h('div',{class:'app-loading'},h('p',{},'Could not load: '+e.message))));
 })();

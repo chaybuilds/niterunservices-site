@@ -10,7 +10,7 @@
  const METRICS={qualified_conversations:'Qualified sales conversations',qualified_opportunities:'Qualified opportunities',meetings_booked:'Meetings booked',delivered_audits:'Delivered audits',paying_clients:'Paying clients'};
  const MAT={planned:['Planned','st-plan'],in_development:['In development','st-dev'],implemented:['Implemented','st-dev'],tested:['Tested','st-live'],commercially_available:['Commercially available','st-live'],independently_verified:['Independently verified','st-gold']};
  const DEPTS=['Research','Sales','Marketing','Production','Procurement','Operations','Financial','Intelligence'];
- const NAV=[['overview','Overview'],['identity','1 · Identity & objectives'],['offerings','2 · Catalog & offerings'],['workforce','3 · AI workforce'],['executive','AI Executive'],['opportunities','4 · Opportunities'],
+ const NAV=[['overview','Overview'],['ops','Operations'],['identity','1 · Identity & objectives'],['offerings','2 · Catalog & offerings'],['workforce','3 · AI workforce'],['executive','AI Executive'],['opportunities','4 · Opportunities'],
   ['pipeline','5 · Sales pipeline'],['quotes','Quotes & payments'],['orders','6 · Orders & fulfillment'],['performance','7 · Performance'],['intelligence','8 · Intelligence'],
   ['activity','Activity & evidence'],['network','Distribution network'],['buyers','Buyer requests'],['membership','Membership'],['settings','Settings'],['support','Support']];
  const S={user:null,admin:false,defs:[],catalog:[],caps:[],dist:[],apps:[],ws:null,workspaces:[],profile:null,inst:[],obj:[],runs:[],opps:[],aps:[],audit:[],ctl:null,
@@ -554,18 +554,150 @@
   if(!S.ready||!S.ready.length)return null;const done=S.ready.filter(r=>r.ok).length;
   return card('Commercial readiness: '+done+' of 12',h('p',{class:'muted small'},'Computed from your records. A step only turns green when the evidence exists.'),
    h('ol',{class:'ready'},...S.ready.map(r=>h('li',{class:r.ok?'ok':''},h('i',{'aria-hidden':'true'},r.ok?'✓':String(r.n)),h('span',{},r.name,r.note&&!r.ok?h('small',{class:'muted'},' · '+r.note):null)))))}
- const VIEWS={overview,executive,quotes,buyers,identity,offerings,workforce,opportunities,pipeline,orders,performance,intelligence,network:()=>network(false),membership,settings,
+ // ---------- Operations: the company's day-to-day (storefront, schedule, customers, team, quality, money)
+ const OPS_TABS=[['today','Schedule'],['customers','Customers'],['team','Team & hiring'],['quality','Quality'],['money','Money'],['storefront','Storefront & prices']];
+ const VST={scheduled:'st-plan',assigned:'st-dev',in_progress:'st-dev',completed:'st-live',charge_pending:'st-dev',paid:'st-live',collected:'st-live',charge_failed:'st-bad',missed:'st-bad',cancelled:'st-plan',skipped:'st-plan'};
+ const WIN={morning:'Morning',midday:'Midday',afternoon:'Afternoon'};const CAD={once:'One time',weekly:'Weekly',biweekly:'Every 2 weeks',monthly:'Every 4 weeks'};
+ const dd=d=>d?new Date(d+'T12:00:00').toLocaleDateString([], {weekday:'short',month:'short',day:'numeric'}):'—';
+ async function opsCall(action,extra){const s=await auth.session();const r=await fetch(window.NRS.config.ops,{method:'POST',headers:{'content-type':'application/json',apikey:window.NRS.config.key,
+  authorization:'Bearer '+(s?s.access_token:'')},body:JSON.stringify({action,...extra})});let d={};try{d=await r.json()}catch{}if(!r.ok)throw new Error(d.error||'Request failed');return d}
+ async function opsData(){const w='workspace_id=eq.'+S.ws.id;const today=new Date().toISOString().slice(0,10),from=new Date(Date.now()-45*864e5).toISOString().slice(0,10);
+  const [sf,sv,pl,cu,pr,vi,pv,is,ty]=await Promise.all([db.select('nrs_storefronts',w+'&select=*'),db.select('nrs_services',w+'&order=sort.asc&select=*'),db.select('nrs_plans',w+'&order=created_at.desc&limit=500&select=*'),
+   db.select('nrs_customers',w+'&select=*'),db.select('nrs_properties',w+'&select=*'),db.select('nrs_visits',w+'&scheduled_date=gte.'+from+'&order=scheduled_date.asc&limit=1000&select=*'),
+   db.select('nrs_providers',w+'&order=created_at.desc&select=*'),db.select('nrs_issues',w+'&order=created_at.desc&limit=200&select=*'),db.select('nrs_enterprise_types','select=*&order=sort.asc')]);
+  return {sf:sf[0]||null,sv,pl,cu,pr,vi,pv,is,ty,today}}
+ function opsSetup(types){const v={type:'cleaning',brand:brand(),slug:brand().toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'').slice(0,40),city:'',state:'NC'};
+  const i=(k,a={})=>{const el=h('input',a);el.value=v[k];el.addEventListener('input',()=>v[k]=el.value);return el};
+  const t=h('select',{'aria-label':'Company type'},...types.map(x=>h('option',{value:x.id},x.name)));t.addEventListener('change',()=>v.type=t.value);
+  return card('Open your storefront',h('p',{class:'muted'},'Any service company works the same way: customers book and subscribe, providers take jobs with a checklist and photos, you see everything here.'),
+   h('div',{class:'grid2'},field('Company type',t),field('Company name',i('brand',{maxlength:80}))),h('div',{class:'grid3'},field('Web address (letters, numbers, dashes)',i('slug',{maxlength:40})),field('City',i('city',{maxlength:60})),field('State',i('state',{maxlength:2}))),
+   manager()?h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('sf',async()=>{await db.rpc('nrs_ops_create_storefront',{p_workspace:S.ws.id,p_slug:v.slug,p_type:v.type,p_brand:v.brand,p_city:v.city,p_state:v.state});
+    toast('Storefront created. Add your services and prices next.','good');location.hash='ops/storefront';render()})},'Create storefront'):null)}
+ async function opsView(tab){
+  tab=OPS_TABS.some(t=>t[0]===tab)?tab:'today';
+  const D=await opsData();
+  if(!D.sf)return [head('Operations','Run a service company: bookings, recurring plans, providers, quality and money.'),...banner(),opsSetup(D.ty)];
+  const T=D.ty.find(x=>x.id===D.sf.enterprise_type)||{size_labels:{},checklist:[]};
+  const cust=id=>D.cu.find(c=>c.id===id)||{},prop=id=>D.pr.find(p=>p.id===id)||{},plan=id=>D.pl.find(p=>p.id===id)||{},prov=id=>D.pv.find(p=>p.id===id),svc=id=>D.sv.find(s=>s.id===id)||{};
+  const active=D.pv.filter(p=>p.status==='active');const tasks=S.tasks.filter(t=>t.assignee==='owner'&&t.status==='open'&&t.kind.startsWith('ops.'));
+  const tabs=h('div',{class:'row ops-tabs',role:'tablist'},...OPS_TABS.map(([k,t])=>h('a',{href:'#ops/'+k,class:'chip'+(k===tab?' on':''),role:'tab','aria-selected':String(k===tab)},t)));
+  const linkBox2=(label,url)=>{S.flash={label,url};render()};
+  const storeUrl=location.origin+BASE+(D.sf.slug==='coastal-cleaning'?'clean/':'book/?b='+D.sf.slug);
+  const hireUrl=location.origin+BASE+(D.sf.slug==='coastal-cleaning'?'clean/apply/':'book/apply/?b='+D.sf.slug);
+  let body;
+  if(tab==='today'){
+   const up=D.vi.filter(v=>v.scheduled_date>=D.today&&['scheduled','assigned','in_progress'].includes(v.status)).slice(0,60);
+   const recent=D.vi.filter(v=>v.scheduled_date<D.today||['completed','charge_pending','paid','collected','charge_failed','missed'].includes(v.status)).filter(v=>!up.includes(v)).slice(-30).reverse();
+   const row=v=>{const p=plan(v.plan_id),c=cust(p.customer_id),pp=prop(p.property_id),r=prov(v.provider_id);
+    const sel=h('select',{'aria-label':'Assign provider'},h('option',{value:''},'— unassigned —'),...active.map(x=>h('option',{value:x.id,selected:x.id===v.provider_id},x.name)));
+    sel.addEventListener('change',()=>guard('as'+v.id,async()=>{await db.rpc('nrs_ops_assign',{p_visit:v.id,p_provider:sel.value||null});toast('Assignment saved.','good');render()}));
+    return h('tr',{},h('td',{},h('b',{},dd(v.scheduled_date)),h('div',{class:'muted small'},WIN[v.time_window]||v.time_window)),h('td',{},c.name||'—',h('div',{class:'muted small'},(pp.address||'')+' '+(pp.zip||''))),
+     h('td',{},svc(p.service_id).name||'',h('div',{class:'muted small'},(T.size_labels[pp.size]||'')+' · '+(CAD[p.cadence]||''))),h('td',{class:'money'},usd(v.price_cents)),
+     h('td',{},['scheduled','assigned'].includes(v.status)&&manager()?sel:(r?r.name:'—')),h('td',{},sp2(v.status)),
+     h('td',{},h('span',{class:'row-actions'},['scheduled','assigned'].includes(v.status)&&manager()?h('button',{class:'linklike',onclick:()=>{const d=prompt('New date (YYYY-MM-DD)',v.scheduled_date);if(d)guard('rs'+v.id,async()=>{await db.rpc('nrs_ops_visit_set',{p_visit:v.id,p_status:'reschedule',p_date:d,p_note:'Rescheduled by owner'});render()})}},'Move'):null,
+      ['scheduled','assigned'].includes(v.status)&&manager()?h('button',{class:'linklike',onclick:()=>{if(confirm('Cancel this visit?'))guard('cv'+v.id,async()=>{await db.rpc('nrs_ops_visit_set',{p_visit:v.id,p_status:'cancelled',p_date:null,p_note:'Cancelled by owner'});render()})}},'Cancel'):null,
+      ['completed','charge_failed'].includes(v.status)&&manager()?h('button',{class:'linklike',onclick:()=>guard('ch'+v.id,async()=>{const r=await opsCall('owner_charge',{visit_id:v.id});toast(r.charge.charged?'Charge started.':'Not charged: '+String(r.charge.reason||'').replace(/_/g,' '),r.charge.charged?'good':'bad');render()})},'Charge card'):null,
+      ['completed','charge_failed'].includes(v.status)&&manager()?h('button',{class:'linklike',onclick:()=>{const a=prompt('Amount collected ($)',String(v.price_cents/100));if(a)guard('co'+v.id,async()=>{await db.rpc('nrs_ops_mark_collected',{p_visit:v.id,p_amount:Math.round(Number(a)*100),p_method:'cash, check or other'});render()})}},'Mark paid'):null,
+      ['completed','charge_pending','paid','collected','charge_failed'].includes(v.status)?h('button',{class:'linklike',onclick:()=>photos(v)},'Photos'):null)))};
+   const tbl=list=>list.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Date','Customer','Service','Price','Provider','Status',''].map(t=>h('th',{},t)))),h('tbody',{},...list.map(row)))):empty('Nothing here.');
+   body=[tasks.length?card('Needs you ('+tasks.length+')',h('div',{class:'stack'},...tasks.slice(0,20).map(t=>h('div',{class:'svc-row'},h('div',{},h('b',{},t.title),h('div',{class:'muted small'},fmt(t.created_at))),
+     manager()?h('button',{class:'linklike',onclick:()=>guard('td'+t.id,async()=>{await db.rpc('nrs_complete_owner_task',{p_task:t.id});await refresh()})},'Done'):null)))):card('Needs you',empty('Nothing needs you right now. The operations loop checks every 10 minutes.')),
+    card('Upcoming visits',tbl(up)),card('Recent visits',tbl(recent))]}
+  else if(tab==='customers'){
+   body=[card('Customers and plans',D.pl.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Customer','Plan','Price','Status','Next visit',''].map(t=>h('th',{},t)))),
+    h('tbody',{},...D.pl.map(p=>{const c=cust(p.customer_id),pp=prop(p.property_id),nx=D.vi.find(v=>v.plan_id===p.id&&v.scheduled_date>=D.today&&['scheduled','assigned'].includes(v.status));
+     return h('tr',{},h('td',{},h('b',{},c.name||''),h('div',{class:'muted small'},(c.email||'')+(c.phone?' · '+c.phone:'')),h('div',{class:'muted small'},(pp.address||'')+', '+(pp.city||'')+' '+(pp.zip||''))),
+      h('td',{},svc(p.service_id).name||'',h('div',{class:'muted small'},CAD[p.cadence]+' · '+(T.size_labels[pp.size]||'')+' · '+(p.collect==='card'?'card on file':'collect manually'))),h('td',{class:'money'},usd(p.price_cents)),
+      h('td',{},sp2(p.status)),h('td',{},nx?dd(nx.scheduled_date):'—'),
+      h('td',{},manager()?h('span',{class:'row-actions'},p.status==='requested'?h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('pa'+p.id,async()=>{await db.rpc('nrs_ops_plan_status',{p_plan:p.id,p_status:'active'});toast('Confirmed. Visits scheduled.','good');render()})},'Confirm'):null,
+       p.status==='active'?h('button',{class:'linklike',onclick:()=>guard('pp'+p.id,async()=>{await db.rpc('nrs_ops_plan_status',{p_plan:p.id,p_status:'paused'});render()})},'Pause'):null,
+       p.status==='paused'?h('button',{class:'linklike',onclick:()=>guard('pr'+p.id,async()=>{await db.rpc('nrs_ops_plan_status',{p_plan:p.id,p_status:'active'});render()})},'Resume'):null,
+       ['requested','active','paused'].includes(p.status)?h('button',{class:'linklike',onclick:()=>{if(confirm('Cancel this plan?'))guard('pc'+p.id,async()=>{await db.rpc('nrs_ops_plan_status',{p_plan:p.id,p_status:'cancelled'});render()})}},'Cancel'):null,
+       h('button',{class:'linklike',onclick:()=>guard('ml'+p.id,async()=>{const t=await db.rpc('nrs_ops_manage_link',{p_plan:p.id});linkBox2('Customer plan link for '+(c.name||'')+'. Older links stop working.',location.origin+BASE+'clean/manage/?t='+t)})},'Customer link')):null))}))))
+    :empty('No bookings yet. Share your storefront: '+storeUrl))]}
+  else if(tab==='team'){
+   const card1=p=>{const ins=p.insurance_expires?(p.insurance_expires<D.today?'expired':'expires '+p.insurance_expires):'missing';
+    const bg=h('select',{'aria-label':'Background check'},...['not_started','pending','clear','consider'].map(x=>h('option',{value:x,selected:p.background_status===x},'Background: '+x.replace('_',' '))));
+    return h('article',{class:'obj'},h('div',{class:'obj-head'},h('div',{},h('h3',{},p.name),h('p',{class:'muted small'},p.email+' · '+p.phone+' · ZIP '+p.zip+' · applied '+fmt(p.created_at))),sp2(p.status)),
+     h('p',{},'Screening score ',h('b',{},String(p.screen_score??'—')+'/100'),' · insurance ',h('b',{},ins),' · ID ',h('b',{},p.id_path?'on file':'missing')),
+     h('ul',{class:'small'},...(p.screen_notes||[]).map(n=>h('li',{},n))),p.experience?h('p',{class:'small'},p.experience):null,p.availability?h('p',{class:'muted small'},'Availability: '+p.availability):null,
+     manager()?h('div',{class:'obj-foot'},bg,p.status!=='active'?h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('pd'+p.id,async()=>{const t=await db.rpc('nrs_ops_provider_decide',{p_provider:p.id,p_status:'active',p_background:bg.value});
+       if(t)linkBox2('Job page link for '+p.name+'. Send it to them; it is their login.',location.origin+BASE+'clean/job/?t='+t);else{toast('Approved.','good');render()}})},'Approve'):null,
+      p.status==='active'?h('button',{class:'linklike',onclick:()=>guard('pz'+p.id,async()=>{await db.rpc('nrs_ops_provider_decide',{p_provider:p.id,p_status:'paused',p_background:bg.value});render()})},'Pause'):null,
+      p.status==='applied'?h('button',{class:'linklike',onclick:()=>guard('pj'+p.id,async()=>{await db.rpc('nrs_ops_provider_decide',{p_provider:p.id,p_status:'rejected',p_background:null});render()})},'Decline'):null,
+      ['active','paused'].includes(p.status)?h('button',{class:'linklike',onclick:()=>guard('pl'+p.id,async()=>{const t=await db.rpc('nrs_ops_provider_link',{p_provider:p.id});linkBox2('New job page link for '+p.name+'. The old one stops working.',location.origin+BASE+'clean/job/?t='+t)})},'New job link'):null,
+      p.insurance_path?h('button',{class:'linklike',onclick:()=>guard('di'+p.id,async()=>{const r=await opsCall('owner_doc',{provider_id:p.id,kind:'insurance'});window.open(r.url,'_blank','noopener')})},'View insurance'):null,
+      p.id_path?h('button',{class:'linklike',onclick:()=>guard('dd'+p.id,async()=>{const r=await opsCall('owner_doc',{provider_id:p.id,kind:'id'});window.open(r.url,'_blank','noopener')})},'View ID'):null):null)};
+   const appl=D.pv.filter(p=>p.status==='applied').sort((a,b)=>(b.screen_score||0)-(a.screen_score||0)),team=D.pv.filter(p=>['active','paused'].includes(p.status));
+   body=[card('Hiring',h('p',{class:'muted'},'Share your hiring page: ',h('a',{href:hireUrl,target:'_blank',rel:'noopener'},hireUrl),'. Applicants are ranked by a transparent score; you decide. Background checks are run outside the app with written consent.'),
+     appl.length?h('div',{class:'stack'},...appl.map(card1)):empty('No applications waiting.')),card('Your providers',team.length?h('div',{class:'stack'},...team.map(card1)):empty('No approved providers yet.'))]}
+  else if(tab==='quality'){
+   const done=D.vi.filter(v=>v.qa&&v.qa.checked_at),rated=D.vi.filter(v=>v.rating);
+   const avg=rated.length?(rated.reduce((s,v)=>s+v.rating,0)/rated.length).toFixed(1):'—';
+   body=[h('div',{class:'kpis'},...[[done.filter(v=>v.qa.passed).length+' / '+done.length,'Visits passing QA'],[avg,'Average rating'],[D.is.filter(i=>i.status==='open').length,'Open issues'],[D.vi.filter(v=>v.status==='missed').length,'Missed visits (45 days)']]
+     .map(([n,l])=>h('div',{class:'kpi'},h('strong',{},String(n)),h('span',{},l)))),
+    card('Issues',D.is.length?h('div',{class:'stack'},...D.is.map(i=>{const v=D.vi.find(x=>x.id===i.visit_id);const res=h('input',{maxlength:1000,placeholder:'What you did (refund, re-clean, call)','aria-label':'Resolution'});
+     return h('article',{class:'obj'},h('div',{class:'obj-head'},h('div',{},h('h3',{},i.kind.replace('_',' ')+(v?' · visit '+dd(v.scheduled_date):'')),h('p',{class:'muted small'},fmt(i.created_at))),sp2(i.status==='open'?'pending':'approved')),
+      h('p',{},i.description),i.resolution?h('p',{class:'muted small'},'Resolution: '+i.resolution):null,
+      i.status==='open'&&manager()?h('div',{class:'obj-foot'},res,h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('ri'+i.id,async()=>{await db.rpc('nrs_ops_resolve_issue',{p_issue:i.id,p_resolution:res.value});render()})},'Resolve')):null)})):empty('No issues.')),
+    card('Checklist used for every visit',h('div',{class:'grid3'},...T.checklist.map(a=>h('div',{},h('b',{},a.area),h('ul',{class:'small'},...a.items.map(x=>h('li',{},x)))))),h('p',{class:'muted small'},'A visit is charged only when every item is ticked and at least one before and one after photo exist.'))]}
+  else if(tab==='money'){
+   const fin=D.vi.filter(v=>['paid','collected','charge_pending','completed','charge_failed'].includes(v.status));
+   const rev=fin.reduce((s,v)=>s+(v.charged_cents||0),0),pay=fin.reduce((s,v)=>s+(v.provider_pay_cents||0),0),fees=fin.reduce((s,v)=>s+(v.fee_cents||0),0),owed=D.vi.filter(v=>v.payout_status==='owed');
+   const k=(l,c,neg)=>h('div',{class:'kpi'},h('strong',{class:'money'+(neg&&c<0?' neg':'')},usd(c)),h('span',{},l));
+   body=[h('div',{class:'kpis'},k('Collected (45 days)',rev),k('Provider pay',pay),k('Card fees',fees),k('Contribution',rev-pay-fees,true),k('Owed to providers',owed.reduce((s,v)=>s+v.provider_pay_cents,0))),
+    h('p',{class:'muted small'},'Contribution = collected − provider pay − card fees, before supplies, insurance, marketing and your time. Collected includes payments you marked as paid yourself (reported) and card payments confirmed by Stripe (verified); the ledger in Performance shows which is which.'),
+    card('Per visit',fin.length?h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},...['Date','Customer','Collected','Provider','Fee','Contribution','Payout',''].map(t=>h('th',{},t)))),
+     h('tbody',{},...fin.slice().reverse().map(v=>{const p=plan(v.plan_id),c=cust(p.customer_id),r=prov(v.provider_id),cn=(v.charged_cents||0)-(v.provider_pay_cents||0)-(v.fee_cents||0);
+      return h('tr',{},h('td',{},dd(v.scheduled_date)),h('td',{},c.name||''),h('td',{class:'money'},v.charged_cents?usd(v.charged_cents):'—'),h('td',{class:'money'},usd(v.provider_pay_cents||0),h('div',{class:'muted small'},r?r.name:'')),
+       h('td',{class:'money'},usd(v.fee_cents||0)),h('td',{class:'money'+(cn<0?' neg':'')},v.charged_cents?usd(cn):'—'),h('td',{},v.payout_status),
+       h('td',{},v.payout_status==='owed'&&manager()?h('button',{class:'linklike',onclick:()=>{if(confirm('Record that you paid '+(r?r.name:'the provider')+' '+usd(v.provider_pay_cents)+'?'))guard('po'+v.id,async()=>{await db.rpc('nrs_ops_payout',{p_visit:v.id});render()})}},'Record payout'):null))})))):empty('No completed visits yet.'))]}
+  else{
+   const s=D.sf;const v={brand:s.brand,tagline:s.tagline,phone:s.phone,email:s.email,zips:s.service_zips.join(', '),dw:s.disc_weekly,db:s.disc_biweekly,dm:s.disc_monthly,pay:s.provider_pay_pct,active:s.active};
+   const i=(k,a={})=>{const el=h('input',a);el.value=v[k];el.addEventListener('input',()=>v[k]=el.type==='number'?Number(el.value):el.value);return el};
+   const act=h('input',{type:'checkbox',checked:v.active});act.addEventListener('change',()=>v.active=act.checked);
+   const svcRow=x=>{const f={name:x.name||'',desc:x.description||'',s:(x.price_s||0)/100,m:(x.price_m||0)/100,l:(x.price_l||0)/100,xl:(x.price_xl||0)/100,rec:x.recurring_ok!==false,act:x.active!==false};
+    const n=(k,lab)=>{const el=h('input',{type:'number',min:5,step:1,class:'price-in','aria-label':lab});el.value=f[k];el.addEventListener('input',()=>f[k]=Number(el.value));return el};
+    const nm=h('input',{maxlength:80,'aria-label':'Service name'});nm.value=f.name;nm.addEventListener('input',()=>f.name=nm.value);
+    const ds=h('input',{maxlength:400,'aria-label':'Description'});ds.value=f.desc;ds.addEventListener('input',()=>f.desc=ds.value);
+    const rc=h('input',{type:'checkbox',checked:f.rec});rc.addEventListener('change',()=>f.rec=rc.checked);const ac=h('input',{type:'checkbox',checked:f.act});ac.addEventListener('change',()=>f.act=ac.checked);
+    return h('article',{class:'obj'},h('div',{class:'grid2'},field('Service',nm),field('Description',ds)),
+     h('div',{class:'row'},...['s','m','l','xl'].map(z=>h('label',{class:'small'},(T.size_labels[z]||z)+' $',n(z,'Price for '+(T.size_labels[z]||z))))),
+     h('div',{class:'row'},h('label',{class:'consent'},rc,h('span',{},'Can be recurring')),h('label',{class:'consent'},ac,h('span',{},'Offered')),
+      manager()?h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>guard('sv'+(x.id||'new'),async()=>{await db.rpc('nrs_ops_save_service',{p_workspace:S.ws.id,p_id:x.id||null,p_name:f.name,p_description:f.desc,
+       p_s:Math.round(f.s*100),p_m:Math.round(f.m*100),p_l:Math.round(f.l*100),p_xl:Math.round(f.xl*100),p_recurring:f.rec,p_active:f.act,p_sort:x.sort||D.sv.length+1});toast('Saved.','good');render()})},x.id?'Save':'Add service'):null))};
+   body=[card('Storefront',h('p',{},'Live at ',h('a',{href:storeUrl,target:'_blank',rel:'noopener'},storeUrl),' · card payments: ',h('b',{},s.card_payments?'on':'off (customers are confirmed and paid manually until the platform turns cards on)')),
+     h('div',{class:'grid2'},field('Company name',i('brand',{maxlength:80})),field('Tagline',i('tagline',{maxlength:160}))),h('div',{class:'grid2'},field('Phone',i('phone',{maxlength:30})),field('Email',i('email',{type:'email',maxlength:180}))),
+     field('ZIP codes you serve (comma separated, blank = any)',i('zips',{maxlength:400})),
+     h('div',{class:'grid3'},field('Weekly discount %',i('dw',{type:'number',min:0,max:50})),field('Every-2-weeks discount %',i('db',{type:'number',min:0,max:50})),field('Every-4-weeks discount %',i('dm',{type:'number',min:0,max:50}))),
+     field('Provider pay (% of visit price)',i('pay',{type:'number',min:10,max:90}),'What a provider earns per completed visit. Shown to them before they accept.'),
+     h('label',{class:'consent'},act,h('span',{},'Taking bookings')),
+     manager()?h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('ss',async()=>{await db.rpc('nrs_ops_save_storefront',{p_workspace:S.ws.id,p_brand:v.brand,p_tagline:v.tagline,p_phone:v.phone,p_email:v.email,
+      p_zips:String(v.zips).split(/[\s,]+/).filter(Boolean),p_dw:v.dw,p_db:v.db,p_dm:v.dm,p_pay_pct:v.pay,p_active:v.active});toast('Storefront saved.','good');render()})},'Save storefront'):null),
+    card('Services and prices',h('div',{class:'stack'},...D.sv.map(svcRow),svcRow({})))]}
+  const weekRev=D.vi.filter(v=>v.scheduled_date>=D.today&&v.scheduled_date<=new Date(Date.now()+7*864e5).toISOString().slice(0,10)&&['scheduled','assigned'].includes(v.status));
+  return [head(D.sf.brand,(T.name||'')+' · '+D.sf.city+', '+D.sf.state),...banner(),h('div',{'data-newlink':''},flash()),
+   h('div',{class:'kpis'},...[[D.pl.filter(p=>p.status==='active').length,'Active plans'],[weekRev.length,'Visits next 7 days'],[weekRev.filter(v=>!v.provider_id).length,'Unassigned'],[active.length,'Active providers'],[tasks.length,'Need you']]
+    .map(([n,l])=>h('div',{class:'kpi'},h('strong',{},String(n)),h('span',{},l)))),tabs,...[].concat(body)]}
+ const sp2=s=>pill(String(s).replace(/_/g,' '),VST[s]||SC[s]||'st-plan');
+ async function photos(v){try{const r=await opsCall('owner_photos',{visit_id:v.id});
+  const dlg=h('div',{class:'ops-photos',role:'dialog','aria-label':'Visit photos'},h('div',{class:'row'},h('b',{},'Photos · '+dd(v.scheduled_date)),h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>dlg.remove()},'Close')),
+   r.photos.length?h('div',{class:'ops-grid'},...r.photos.map(p=>h('figure',{},h('img',{src:p.url,alt:p.phase+' photo',loading:'lazy'}),h('figcaption',{},p.phase+(p.area?' · '+p.area:''))))):empty('No photos.'),
+   v.qa&&v.qa.checked_at?h('p',{class:'small'},'QA: ',v.qa.passed?'passed':'failed',' · ',String(v.qa.before_photos),' before / ',String(v.qa.after_photos),' after'):null);
+  document.body.append(dlg);dlg.querySelector('button').focus()}catch(e){toast(errMsg(e),'bad')}}
+ const VIEWS={overview,executive,quotes,buyers,ops:()=>[],identity,offerings,workforce,opportunities,pipeline,orders,performance,intelligence,network:()=>network(false),membership,settings,
   support:()=>[head('Support'),card(null,h('p',{},'Email ',h('a',{href:'mailto:chayson@niterun.com?subject=NiteRun%20Services%20support'},'chayson@niterun.com'),'. Include your business name, never your password.'))]};
  async function render(){
   const [view,arg]=(location.hash.slice(1)||'overview').split('/');
   const key=view==='report'||view==='activity'||VIEWS[view]?view:'overview';
+  document.querySelectorAll('.ops-photos').forEach(x=>x.remove());
   const pend=S.aps.filter(a=>a.status==='pending').length,openP=S.props.filter(p=>p.status==='proposed').length;
   const nav=h('nav',{class:'side','aria-label':'Workspace'},h('div',{class:'side-ws'},h('small',{},'YOUR BUSINESS'),h('strong',{},brand())),
    ...NAV.map(([k,t])=>h('a',{href:'#'+k,class:(k===key||(key==='report'&&k==='orders'))?'on':'','aria-current':k===key?'page':null},t,
     k==='pipeline'&&pend?h('span',{class:'count'},String(pend)):null,k==='intelligence'&&openP?h('span',{class:'count'},String(openP)):null)));
   const main=h('div',{class:'app-main'},h('p',{class:'muted'},'Loading…'));
   root.replaceChildren(h('div',{class:'app-grid'},nav,main));
-  try{const c=key==='report'?await report(arg):key==='activity'?await activity(arg):VIEWS[key]();main.replaceChildren(...[].concat(c))}
+  try{const c=key==='report'?await report(arg):key==='activity'?await activity(arg):key==='ops'?await opsView(arg):VIEWS[key]();main.replaceChildren(...[].concat(c))}
   catch(e){main.replaceChildren(empty('Could not load this section: '+errMsg(e)))}
  }
  boot();

@@ -51,6 +51,28 @@ Deno.serve(async (req) => {
           p_amount: Number(o.amount_total), p_fee: fee, p_live: ev.livemode });
         if (error) throw new Error(error.message);
         outcome = res?.ok ? (res.duplicate ? 'duplicate_payment' : 'paid') : 'rejected:' + res?.reason;
+      } else if (ev.type === 'checkout.session.completed' && o.mode === 'setup' && o.metadata?.nrs_plan_id && o.setup_intent) {
+        // Booking storefront: the customer saved a card; the plan goes live and visits are scheduled.
+        const si = await stripe(`setup_intents/${o.setup_intent}`);
+        const { data: res, error } = await db.rpc('nrs_ops_plan_card_saved', { p_session: o.id, p_payment_method: si.payment_method, p_stripe_customer: o.customer });
+        if (error) throw new Error(error.message);
+        outcome = res?.ok ? 'plan_activated' : 'rejected:' + res?.reason;
+      } else if (ev.type === 'checkout.session.completed' && o.metadata?.nrs_owner_app && (o.payment_status === 'paid' || o.status === 'complete')) {
+        const { data: res, error } = await db.rpc('nrs_own_paid', { p_app: o.metadata.nrs_owner_app, p_session: o.id });
+        if (error) throw new Error(error.message);
+        outcome = res?.ok ? 'owner_signed' : 'rejected:' + res?.reason;
+      } else if (ev.type === 'payment_intent.succeeded' && o.metadata?.nrs_visit_id) {
+        const pi = await stripe(`payment_intents/${o.id}?expand[]=latest_charge.balance_transaction`);
+        const fee = Number(pi?.latest_charge?.balance_transaction?.fee ?? 0);
+        const { data: res, error } = await db.rpc('nrs_ops_visit_paid', { p_visit: o.metadata.nrs_visit_id, p_intent: o.id, p_amount: Number(o.amount_received ?? o.amount), p_fee: fee, p_live: ev.livemode });
+        if (error) throw new Error(error.message);
+        // The charge call may not have recorded the intent yet: fail so Stripe retries this event shortly.
+        if (!res?.ok && res?.reason === 'mismatch') throw new Error('visit not ready');
+        outcome = res?.ok ? 'visit_paid' : 'rejected:' + res?.reason;
+      } else if (ev.type === 'payment_intent.payment_failed' && o.metadata?.nrs_visit_id) {
+        const { error } = await db.rpc('nrs_ops_charge_failed', { p_visit: o.metadata.nrs_visit_id, p_intent: o.id, p_message: o.last_payment_error?.message || 'payment failed' });
+        if (error) throw new Error(error.message);
+        outcome = 'visit_charge_failed';
       } else if (ev.type === 'charge.refunded' && o.payment_intent) {
         const { data: res, error } = await db.rpc('nrs_payment_refunded', { p_intent: o.payment_intent, p_refunded_total: Number(o.amount_refunded), p_live: ev.livemode });
         if (error) throw new Error(error.message);

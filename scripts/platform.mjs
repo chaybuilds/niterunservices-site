@@ -43,13 +43,13 @@ export function platformKit({esc,href,icon}){
  const pill=(t,c)=>`<span class="st ${c}">${t}</span>`;
  const badge=a=>pill(AVAIL[a].short,AVAIL[a].cls);
  const mbadge=m=>pill(MATURITY[m].label,MATURITY[m].cls);
- const links=[['Businesses','businesses/'],['AI workforce','workforce/'],['Wholesale','wholesale/'],['Distribution','distribution/'],['Pricing','pricing/'],['How it works','how-it-works/']];
+ const links=[['Book a cleaning','clean/'],['Own a company','own/'],['Businesses','businesses/'],['AI workforce','workforce/'],['Pricing','pricing/'],['How it works','how-it-works/']];
  const nav=depth=>{const html=links.map(([t,r])=>`<a href="${href(depth,r)}">${t}</a>`).join('');
   return `<header class="header"><div class="header-inner wrap">
   <a class="wordmark" href="${href(depth)}" aria-label="NiteRun Services home"><span class="mark"><span>N</span></span><span class="brand-stack"><strong>NITERUN</strong><small>SERVICES</small></span></a>
   <nav class="nav-desktop" aria-label="Primary navigation">${html}</nav>
-  <div class="nav-actions"><a class="nav-login" href="${href(depth,'login/')}">Log in</a><a class="nav-quote" href="${href(depth,'signup/')}">Launch your business <span aria-hidden="true">↗</span></a>
-  <details class="mobile-menu"><summary aria-label="Open navigation menu"><span></span><span></span><span></span></summary><nav aria-label="Mobile navigation">${html}<a href="${href(depth,'capabilities/')}">Capability status</a><a href="${href(depth,'local/')}">Local home services</a><a href="${href(depth,'login/')}">Log in</a><a href="${href(depth,'signup/')}">Launch your business</a></nav></details></div>
+  <div class="nav-actions"><a class="nav-login" href="${href(depth,'login/')}">Log in</a><a class="nav-quote" href="${href(depth,'own/')}">Own a company <span aria-hidden="true">↗</span></a>
+  <details class="mobile-menu"><summary aria-label="Open navigation menu"><span></span><span></span><span></span></summary><nav aria-label="Mobile navigation">${html}<a href="${href(depth,'capabilities/')}">Capability status</a><a href="${href(depth,'local/')}">Local home services</a><a href="${href(depth,'clean/apply/')}">Clean with us</a><a href="${href(depth,'login/')}">Log in</a><a href="${href(depth,'own/')}">Own a company</a></nav></details></div>
   </div></header>`};
  const foot=depth=>`<footer class="footer"><div class="wrap footer-grid">
   <div class="footer-brand"><a class="wordmark" href="${href(depth)}"><span class="mark"><span>N</span></span><span class="brand-stack"><strong>NITERUN</strong><small>SERVICES</small></span></a><p>The infrastructure behind independent businesses: an AI workforce, a wholesale production network and a commercial distribution network.</p></div>
@@ -277,6 +277,43 @@ export function platformPages(kit,{href,esc,icon}){
     <button class="btn btn-primary btn-block" type="submit">Submit request</button>
     <div class="form-status" role="status" aria-live="polite"></div>
    </form>`);
+ const opsPage=(route,title,mode,robots,desc,body,extra='')=>add(route.slice(1)+'index.html',{title,route,depth:route.split('/').filter(Boolean).length,robots,bodyClass:'ops-page '+mode,
+  scripts:['nrs-config.js','ops-public.js'],desc,content:body.replace('%BOX%',`data-ops="${mode}" data-slug="${route.startsWith('/clean/')?'coastal-cleaning':''}"`)+extra});
+ const opsCard=(inner)=>`<section class="auth-wrap"><div class="auth-card pub-card wide" %BOX%>${inner}</div></section>`;
+ opsPage('/clean/','Coastal Cleaning Co. · Home cleaning in Wilmington, NC','book','index,follow',
+  'Recurring home cleaning in Wilmington, NC. Instant prices, the same vetted cleaner, a room-by-room checklist with photos, and you pay only after each visit passes review.',
+  `<section class="hero ops-hero"><div class="wrap"><div class="eyebrow"><span class="eyebrow-rule"></span> COASTAL CLEANING CO. · WILMINGTON, NC</div>
+   <h1>A clean home, on schedule. <em>Checked every visit.</em></h1>
+   <p class="hero-lead">Book in two minutes. A vetted, insured cleaner follows a room-by-room checklist and photographs the result. You are charged only after the visit passes review.</p>
+   <div class="hero-details"><span>${icon('check',17)} Instant prices</span><span>${icon('check',17)} Skip, pause or cancel anytime</span><span>${icon('check',17)} Pay after the visit</span></div></div></section>
+   <section class="section"><div class="wrap ops-steps"><div><b>1</b><h3>Pick a plan</h3><p>Standard, deep or move-out cleaning; one time or every 1, 2 or 4 weeks.</p></div>
+   <div><b>2</b><h3>Your cleaner arrives</h3><p>Independent, insured cleaners with ID on file. Same cleaner each visit when possible.</p></div>
+   <div><b>3</b><h3>Checklist and photos</h3><p>Every room is ticked off and photographed before and after.</p></div>
+   <div><b>4</b><h3>Then you pay</h3><p>Your saved card is charged after the visit passes review. Rate every visit.</p></div></div></section>
+   <section class="section section-alt" id="book"><div class="wrap ops-book" %BOX%><div data-book><p class="muted">Loading prices…</p></div><noscript><p>Booking needs JavaScript. Email chayson@niterun.com.</p></noscript></div></section>
+   <section class="section"><div class="wrap"><p class="muted">Cleaners: <a href="apply/">apply to work with Coastal Cleaning Co.</a> · Coastal Cleaning Co. is operated by NITE Run Delivery LLC on the NiteRun Services platform.</p></div></section>`);
+ opsPage('/clean/apply/','Clean with Coastal Cleaning Co. · Independent cleaners, Wilmington NC','apply','index,follow',
+  'Independent cleaners in Wilmington, NC: choose your jobs, get paid per completed visit. Apply in two minutes.',
+  opsCard(`<span class="eyebrow eyebrow-dark"><span class="eyebrow-rule"></span> NOW ACCEPTING CLEANERS · WILMINGTON</span><h1>Clean with us.</h1>
+   <p class="muted">Pick the jobs that fit your schedule. Each job shows its pay before you accept it. Paid per completed visit. You need your own liability insurance, a photo ID and a phone that takes photos.</p><div data-apply></div>`));
+ opsPage('/book/','Book a service','book','noindex,follow','Book a service from an independent company on NiteRun.',
+  `<section class="section"><div class="wrap ops-book" %BOX%><h1>Book a service</h1><div data-book><p class="muted">Loading prices…</p></div></div></section>`);
+ opsPage('/book/apply/','Work with us','apply','noindex,follow','Apply as an independent provider.',opsCard(`<h1>Work with us</h1><p class="muted">Independent providers choose their jobs and are paid per completed visit.</p><div data-apply></div>`));
+ opsPage('/clean/job/','Your jobs','job','noindex,nofollow','Provider job page.',opsCard(`<p class="muted">Loading your jobs…</p>`));
+ opsPage('/clean/manage/','Your cleaning plan','manage','noindex,nofollow','Manage your cleaning plan.',opsCard(`<p class="muted">Loading your plan…</p>`));
+ opsPage('/own/','Own a service company on NiteRun','own','index,follow',
+  'Own an independent service company (cleaning, rental turnovers, detailing, lawn care) run on NiteRun’s operating platform. Disclosure document before any agreement.',
+  `<section class="hero ops-hero"><div class="wrap"><div class="eyebrow"><span class="eyebrow-rule"></span> NITERUN ENTERPRISE NETWORK</div>
+   <h1>Own the company. <em>The platform runs the operations.</em></h1>
+   <p class="hero-lead">You own an independent service company in your area. NiteRun provides the operating system we use for our own company: booking and recurring billing, contractor hiring and credentials, scheduling, checklist and photo quality control, and profit tracking per visit.</p></div></section>
+   <section class="section"><div class="wrap ops-steps"><div><b>1</b><h3>Apply</h3><p>Free. Tell us your market and the kind of company you want to run.</p></div>
+   <div><b>2</b><h3>Disclosure document</h3><p>You receive the full franchise disclosure document and confirm receipt.</p></div>
+   <div><b>3</b><h3>Waiting period</h3><p>At least 14 days to review it with your own attorney or accountant. No payment or signature before then.</p></div>
+   <div><b>4</b><h3>Launch</h3><p>Your storefront, hiring page and operations dashboard go live under your company's name.</p></div></div></section>
+   <section class="section section-alt"><div class="wrap ops-own"><div><h2>What you operate</h2><ul class="ticks plain"><li>Customers book and subscribe on your storefront</li><li>Contractors apply, upload insurance and claim jobs</li><li>Every visit: checklist, before/after photos, review before the card is charged</li><li>A 24/7 operations loop schedules visits and flags what needs you</li><li>Your numbers: revenue, provider cost, fees and profit per visit</li></ul>
+   <p class="muted small">We do not publish income or earnings figures. Results depend on your market, your pricing and how you run the company.</p><div data-own-offer></div></div>
+   <div class="auth-card pub-card" %BOX%><h2>Apply</h2><div data-own-form></div></div></div></section>`);
+ opsPage('/own/disclosure/','Franchise disclosure','disclosure','noindex,nofollow','Franchise disclosure document receipt.',opsCard(`<p class="muted">Loading…</p>`));
  add('404.html',{title:'Page not found',route:'/404.html',depth:0,robots:'noindex,follow',desc:'Page not found.',
   content:hero('ERROR 404','Wrong turn.<br><em>Right place.</em>','That address is not here.',`<a class="btn btn-primary" href="/">Back home ${icon('arrow',19)}</a> <a class="btn btn-outline" href="/local/">Local services</a>`)});
  return pages;

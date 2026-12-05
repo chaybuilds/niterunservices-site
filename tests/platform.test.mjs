@@ -101,3 +101,14 @@ test('v4 client pages: quote, deliverable and buyer request exist with correct i
  for(const f of ['commerce.js','app.js','admin.js']){const js=await readFile('dist/assets/'+f,'utf8');assert.doesNotMatch(js,/\.innerHTML\s*=|insertAdjacentHTML/,f)}
  const app=await readFile('dist/assets/app.js','utf8');for(const v of ['executive','quotes','buyers','nrs_readiness','nrs_opportunity_ev','nrs_create_delivery_link'])assert.match(app,new RegExp(v));
 });
+test('v5 operations pages exist, private pages are not indexed, no innerHTML',async()=>{
+ const {readFile}=await import('node:fs/promises');
+ for(const [p,mode] of [['clean','book'],['clean/apply','apply'],['clean/job','job'],['clean/manage','manage'],['own','own'],['own/disclosure','disclosure'],['book','book']]){
+  const html=await readFile('dist/'+p+'/index.html','utf8');assert.match(html,new RegExp('data-ops="'+mode+'"'),p);assert.match(html,/ops-public\.js/,p)}
+ assert.match(await readFile('dist/clean/index.html','utf8'),/data-slug="coastal-cleaning"/);
+ for(const p of ['clean/job','clean/manage','own/disclosure'])assert.match(await readFile('dist/'+p+'/index.html','utf8'),/noindex,nofollow/,p);
+ const rb=await readFile('dist/robots.txt','utf8');for(const p of ['/clean/job/','/clean/manage/','/own/disclosure/'])assert.ok(rb.includes('Disallow: '+p),p);
+ const own=await readFile('dist/own/index.html','utf8');assert.match(own,/do not publish income or earnings figures/);assert.doesNotMatch(own,/\$16,000|\$36,000/);
+ const js=await readFile('dist/assets/ops-public.js','utf8');assert.doesNotMatch(js,/\.innerHTML\s*=|insertAdjacentHTML/);
+ assert.match(await readFile('dist/assets/nrs-config.js','utf8'),/nrs-ops/);
+});
