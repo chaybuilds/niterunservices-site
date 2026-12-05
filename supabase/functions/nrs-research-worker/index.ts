@@ -84,6 +84,34 @@ async function pool<T, R>(items: T[], n: number, fn: (x: T) => Promise<R>): Prom
   return out;
 }
 
+
+const safeJson = (t: string): unknown => { try { return JSON.parse(t); } catch { return null; } };
+type Place = { lat: number; lon: number; display_name: string };
+async function geocode(city: string, state: string, evidence: (rows: Record<string, unknown>[]) => Promise<string[]>): Promise<Place | null> {
+  const tries: { name: string; url: string; init?: RequestInit; pick: (j: unknown) => Place | null }[] = [
+    { name: 'nominatim', url: 'https://nominatim.openstreetmap.org/search?' + new URLSearchParams({ city, state, country: 'USA', format: 'jsonv2', limit: '1' }),
+      pick: (j) => { const p = Array.isArray(j) ? j[0] : null; return p && p.lat ? { lat: Number(p.lat), lon: Number(p.lon), display_name: String(p.display_name || city) } : null; } },
+    { name: 'photon', url: 'https://photon.komoot.io/api/?' + new URLSearchParams({ q: `${city}, ${state}, USA`, limit: '5', layer: 'city' }),
+      pick: (j) => { const fs = (j as { features?: { geometry: { coordinates: number[] }; properties: Record<string, string> }[] })?.features || [];
+        const f = fs.find((x) => (x.properties.countrycode || '').toUpperCase() === 'US' && (x.properties.name || '').toLowerCase() === city.toLowerCase()) || null;
+        return f ? { lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0], display_name: [f.properties.name, f.properties.state, 'United States'].filter(Boolean).join(', ') } : null; } },
+    { name: 'overpass', url: OVERPASS[0], init: { method: 'POST', headers: { 'user-agent': UA, 'content-type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ data: `[out:json][timeout:25];area["ISO3166-2"="US-${state.toUpperCase()}"]->.s;node["place"~"^(city|town|village|suburb)$"]["name"="${city.replace(/["\\]/g, '')}"](area.s);out 1;` }) },
+      pick: (j) => { const e = (j as { elements?: { lat: number; lon: number; tags?: { name?: string } }[] })?.elements?.[0]; return e ? { lat: e.lat, lon: e.lon, display_name: `${e.tags?.name || city}, ${state}, United States` } : null; } },
+  ];
+  for (const t of tries) {
+    let res: Response; let bytes: Uint8Array;
+    try { res = await timedFetch(t.url, t.init || { headers: { 'user-agent': UA, accept: 'application/json' } }, 15000); bytes = await readCapped(res, 300_000); }
+    catch { continue; }
+    const text = new TextDecoder().decode(bytes);
+    const place = res.ok ? t.pick(safeJson(text)) : null;
+    await evidence([{ kind: 'geocode', source_url: t.url.slice(0, 2000), http_status: res.status, content_sha256: await sha256(bytes),
+      excerpt: place ? place.display_name.slice(0, 600) : (res.ok ? 'no match' : text.slice(0, 120)), data: place ? { source: t.name, lat: place.lat, lon: place.lon } : { source: t.name } }]);
+    if (place) return place;
+  }
+  return null;
+}
+
 Deno.serve(async (req) => {
   const origin = req.headers.get('origin');
   if (origin && !ALLOWED.has(origin)) return reply({ error: 'origin not allowed' }, 403, null);
@@ -118,20 +146,14 @@ Deno.serve(async (req) => {
 
   try {
     if (!INDUSTRIES[icp.industry]) throw new Error('unsupported industry');
-    // 1. Geocode the market (Nominatim usage policy: identified UA, single request).
-    const geoUrl = 'https://nominatim.openstreetmap.org/search?' + new URLSearchParams({
-      city: icp.city, state: icp.state, country: 'USA', format: 'jsonv2', limit: '1' });
-    const geoRes = await timedFetch(geoUrl, { headers: { 'user-agent': UA, accept: 'application/json' } }, 12000);
-    const geoBytes = await readCapped(geoRes, 100_000);
-    const geo = JSON.parse(new TextDecoder().decode(geoBytes) || '[]');
-    const place = Array.isArray(geo) ? geo[0] : null;
-    const [geoEv] = await evidence([{ kind: 'geocode', source_url: geoUrl, http_status: geoRes.status, content_sha256: await sha256(geoBytes),
-      excerpt: place?.display_name?.slice(0, 600) || 'no match', data: place ? { lat: place.lat, lon: place.lon, osm: `${place.osm_type}/${place.osm_id}` } : {} }]);
-    if (!geoRes.ok || !place) throw new Error(`market not found: ${icp.city}, ${icp.state}`);
+    // 1. Geocode the market. Several open OSM geocoders, in order; some block shared cloud IP ranges,
+    // so a refusal falls through to the next source. Every attempt that answers is kept as evidence.
+    const place = await geocode(icp.city, icp.state, evidence);
+    if (!place) throw new Error(`market not found or geocoders unavailable: ${icp.city}, ${icp.state}`);
     await mayContinue();
 
     // 2. Discover businesses from OpenStreetMap via Overpass (with one fallback mirror).
-    const q = overpassQuery(icp.industry, Number(place.lat), Number(place.lon), icp.radius_km);
+    const q = overpassQuery(icp.industry, place.lat, place.lon, icp.radius_km);
     let ovRes: Response | null = null; let ovBytes = new Uint8Array(); let endpoint = '';
     for (const ep of OVERPASS) {
       try {
@@ -142,7 +164,8 @@ Deno.serve(async (req) => {
       } catch { ovRes = null; }
     }
     if (!ovRes || !ovRes.ok) throw new Error('business directory source unavailable (Overpass); retry later');
-    const payload = JSON.parse(new TextDecoder().decode(ovBytes));
+    const payload = safeJson(new TextDecoder().decode(ovBytes)) as { elements?: unknown[] } | null;
+    if (!payload) throw new Error('business directory returned an unreadable response; retry later');
     const total = Array.isArray(payload?.elements) ? payload.elements.length : 0;
     const candidates = extractCandidates(payload);
     const [queryEv] = await evidence([{ kind: 'source_query', source_url: endpoint, http_status: ovRes.status, content_sha256: await sha256(ovBytes),
