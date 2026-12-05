@@ -51,7 +51,7 @@ export function createRuntime({env=process.env,fetcher=fetch,wait=sleep}={}){
  const service=env.NRS_BO_SUPABASE_SERVICE_KEY,stripeKey=env.NRS_BO_STRIPE_SECRET_KEY,aiKey=env.NRS_BO_AI_GATEWAY_KEY;
  const rpc=async(name,body)=>{
   if(!service)throw Error('Server-only database credential not configured');
-  return boundedJson(fetcher,project+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:service,authorization:'Bearer '+service,'content-type':'application/json'},body:JSON.stringify(body)});
+  return boundedJson(fetcher,project+'/rest/v1/rpc/'+name,{method:'POST',headers:{apikey:service,...(service.startsWith('sb_secret_')?{}:{authorization:'Bearer '+service}),'content-type':'application/json'},body:JSON.stringify(body)});
  };
  const stripe=async(path,init={})=>{
   if(!stripeKey||!/^sk_(test|live)_/.test(stripeKey))throw Error('Processor credential unavailable');
@@ -116,5 +116,12 @@ export function createRuntime({env=process.env,fetcher=fetch,wait=sleep}={}){
   const settled=await finish(generation,cost,result);
   return {...settled,model_calls_attempted:attempted};
  }
- return {createSandboxCheckout,refreshFunding,runFrontierJob};
+ async function tick(limit=3){
+  if(env.NRS_BO_LIVE_FRONTIER_ENABLED!=='true'||env.NRS_BO_PROVIDER_BUDGET_VERIFIED!=='true'||!aiKey||!stripeKey?.startsWith('sk_live_')||!env.NRS_BO_APPROVED_MODEL||!env.NRS_BO_APPROVED_PROVIDER)return {state:'blocked',attempted:0,reason:'Live deployment gates disabled'};
+  const candidates=await rpc('nrs_bo_worker_candidates',{p_limit:Math.min(5,Math.max(1,Number(limit)||1))});
+  if(!Array.isArray(candidates))throw Error('Invalid candidate response');
+  const results=[];for(const c of candidates.slice(0,5)){try{const r=await runFrontierJob(c.job_id,c.period_id);results.push({job_id:c.job_id,...r})}catch{results.push({job_id:c.job_id,state:'worker_error',reason:'No automatic retry of a possibly billable dispatch'});break}}
+  return {state:'complete',attempted:results.length,results};
+ }
+ return {createSandboxCheckout,refreshFunding,runFrontierJob,tick};
 }
