@@ -10,12 +10,12 @@ const DEFS=J('service-definitions.json'),CAT=J('catalog.json'),CAPS=J('capabilit
 before(()=>execFileSync(process.execPath,['scripts/build.mjs'],{stdio:'pipe'}));
 
 test('every public route exists',()=>{
- for(const r of ['','businesses/','workforce/','capabilities/','wholesale/','distribution/','pricing/','how-it-works/','security/','integrations/','about/','support/','services/',
+ for(const r of ['','enterprise/','admin/growth/','businesses/','workforce/','capabilities/','wholesale/','distribution/','pricing/','how-it-works/','security/','integrations/','about/','support/','services/',
   'legal/terms/','legal/privacy/','login/','signup/','app/','admin/','local/',...DEFS.map(d=>'businesses/'+d.slug+'/')])
   assert.ok(existsSync(join(BASE,r+'index.html')),'missing /'+r);
 });
-test('homepage frames the platform, not a single business',()=>{
- const home=read('index.html');
+test('enterprise page preserves the original platform and independent business tools',()=>{
+ const home=read('enterprise/index.html');
  assert.match(home,/AI that does the work of <em>building and operating<\/em> your business\./);
  assert.match(home,/persistent AI workforce, wholesale production network and commercial distribution network/);
  assert.match(home,/You own the business\. We provide the infrastructure\./);
@@ -111,4 +111,18 @@ test('v5 operations pages exist, private pages are not indexed, no innerHTML',as
  const own=await readFile('dist/own/index.html','utf8');assert.match(own,/do not publish income or earnings figures/);assert.doesNotMatch(own,/\$16,000|\$36,000/);
  const js=await readFile('dist/assets/ops-public.js','utf8');assert.doesNotMatch(js,/\.innerHTML\s*=|insertAdjacentHTML/);
  assert.match(await readFile('dist/assets/nrs-config.js','utf8'),/nrs-ops/);
+});
+
+test('consumer home is a truthful universal request front door, not a booking promise',()=>{
+ const home=read('index.html');
+ for(const fragment of ['What do you','need done?','data-demand-form','name="consent"','name="trap"','name="category"','name="zip"','No automatic charge','Other categories are requests for review','enterprise/','own/','clean/'])assert.ok(home.includes(fragment),fragment);
+ assert.match(home,/service-demand\.js/);
+ assert.match(read('legal/privacy/index.html'),/Universal service requests/);
+ assert.match(read('admin/growth/index.html'),/noindex,nofollow/);
+ assert.match(read('admin/growth/index.html'),/data-growth-admin/);
+ assert.doesNotMatch(read('sitemap.xml'),/admin\/growth/);
+ assert.match(read('sitemap.xml'),/enterprise\//);
+ for(const f of ['assets/service-demand.js','assets/growth-admin.js','assets/growth-intelligence.mjs']){
+   assert.doesNotMatch(read(f),/\.innerHTML\s*=|insertAdjacentHTML|service_role|sk_live_|sk_test_/i,f);
+ }
 });
