@@ -1,0 +1,53 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {pathToFileURL} from 'node:url';
+if(!process.env.NRS_PGLITE_MODULE)throw Error('Set NRS_PGLITE_MODULE to the isolated PGlite install.');
+const {PGlite}=await import(pathToFileURL(process.env.NRS_PGLITE_MODULE).href);
+const db=new PGlite();
+const a='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',m='bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',o='cccccccc-cccc-4ccc-8ccc-cccccccccccc',w='11111111-1111-4111-8111-111111111111',w2='22222222-2222-4222-8222-222222222222';
+const q=(s,p=[])=>db.query(s,p), val=async(s,p=[])=>Object.values((await q(s,p)).rows[0])[0];
+async function role(r,id=''){await db.exec('RESET ROLE; SET ROLE '+r);await q("SELECT set_config('request.jwt.claim.sub',$1,false)",[id]);}
+async function command(action,payload,workspace=w){return val('SELECT public.nrs_bo_command($1,$2,$3::jsonb)',[workspace,action,JSON.stringify(payload)]);}
+const key=i=>'33333333-3333-4333-8333-'+String(i).padStart(12,'0');
+const plan={client_label:'Synthetic client',scope:['data_cleanup','workload_report','request_triage','response_draft'],monthly_fee_cents:150000,planned_monthly_cost_cents:90000,daily_task_cap:8};
+const auth={authorization_ref:'Synthetic written scope reference',days:14,consent:true};
+try{
+ await db.exec(`CREATE ROLE anon;CREATE ROLE authenticated;CREATE ROLE service_role;
+ CREATE SCHEMA auth;CREATE TABLE auth.users(id uuid primary key,email_confirmed_at timestamptz);INSERT INTO auth.users VALUES ('dddddddd-dddd-4ddd-8ddd-dddddddddddd',now()),('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee',now()),('ffffffff-ffff-4fff-8fff-ffffffffffff',NULL);CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$SELECT nullif(current_setting('request.jwt.claim.sub',true),'')::uuid$$;
+ GRANT USAGE ON SCHEMA auth TO anon,authenticated;GRANT EXECUTE ON FUNCTION auth.uid() TO anon,authenticated;
+ CREATE TABLE public.nrs_workspaces(id uuid primary key,paused bool not null default false);
+ CREATE TABLE public.nrs_memberships(workspace_id uuid,user_id uuid,role text,primary key(workspace_id,user_id));
+ CREATE TABLE public.nrs_controls(id int primary key,global_execution_enabled bool);
+ CREATE TABLE public.nrs_service_demand(category text CHECK(category IN ('cleaning','other')));
+ INSERT INTO public.nrs_controls VALUES(1,true);
+ INSERT INTO public.nrs_workspaces VALUES('11111111-1111-4111-8111-111111111111',false),('22222222-2222-4222-8222-222222222222',false);
+ INSERT INTO public.nrs_memberships VALUES('11111111-1111-4111-8111-111111111111','aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa','owner'),('11111111-1111-4111-8111-111111111111','bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb','member'),('22222222-2222-4222-8222-222222222222','cccccccc-cccc-4ccc-8ccc-cccccccccccc','owner');
+ CREATE FUNCTION public.nrs_role(p_workspace uuid) RETURNS text LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$SELECT role FROM public.nrs_memberships WHERE workspace_id=p_workspace AND user_id=auth.uid()$$;
+ CREATE FUNCTION public.nrs_require_manager(p_workspace uuid) RETURNS uuid LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$BEGIN IF auth.uid() IS NULL OR coalesce(public.nrs_role(p_workspace),'') NOT IN ('owner','admin') THEN RAISE EXCEPTION 'forbidden' USING ERRCODE='42501';END IF;RETURN auth.uid();END$$;
+ CREATE FUNCTION public.nrs_forbid_mutation() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN RAISE EXCEPTION 'immutable';END$$;
+ `);
+ await db.exec(await readFile('supabase/migrations/20261205232244_nrs_business_operations_v1.sql','utf8'));
+ await db.exec(await readFile('supabase/migrations/20261205233143_nrs_bo_funded_intelligence.sql','utf8'));
+ await db.exec(await readFile('supabase/migrations/20261205233521_nrs_bo_client_portal.sql','utf8'));
+ await db.exec(await readFile('supabase/migrations/20261205233812_nrs_bo_acquisition_intelligence.sql','utf8'));
+ const sales=(action,payload,workspace=w)=>val('select public.nrs_bo_sales_command($1,$2,$3::jsonb)',[workspace,action,JSON.stringify(payload)]);
+ const observed=await val('select current_date::text');
+ const signal={company:'Synthetic operations buyer',segment:'home_services',signal_type:'hiring_signal',source_url:'https://example.test/jobs/dispatcher',observed_on:observed,signal_summary:'Synthetic example workload evidence',possible_scope:['workload_report'],estimated_fee_cents:150000,estimated_cost_cents:90000,acquisition_cost_cents:5000,downside_cents:10000,evidence_note:'Synthetic reviewed source only',confirmed_source_review:true};
+ await role('anon');await assert.rejects(()=>sales('record_signal',signal));await assert.rejects(()=>q('select * from public.nrs_bo_prospects'));
+ await role('authenticated',a);await assert.rejects(()=>sales('record_signal',{...signal,confirmed_source_review:false}));
+ const lead=await sales('record_signal',signal);assert.equal(await sales('record_signal',{...signal,company:' SYNTHETIC OPERATIONS BUYER '}),lead);
+ await assert.rejects(()=>sales('record_outcome',{prospect_id:lead,stage:'qualified',evidence_note:'Invalid jump'}));
+ const lost=await sales('record_signal',{...signal,company:'Fixture lost',source_url:'https://example.test/jobs/admin'});
+ await sales('record_outcome',{prospect_id:lost,stage:'closed_lost',evidence_note:'Synthetic loss observation'});
+ for(const stage of ['contact_ready','contacted','conversation','qualified','proposal'])await sales('record_outcome',{prospect_id:lead,stage,evidence_note:'Synthetic observed stage '+stage});
+ await assert.rejects(()=>sales('record_outcome',{prospect_id:lead,stage:'contracted',evidence_note:'Missing contract',contract_id:w}));
+ const contract=await command('create_contract',plan);await command('authorize_contract',{contract_id:contract,...auth});
+ await sales('record_outcome',{prospect_id:lead,stage:'contracted',evidence_note:'Synthetic scoped contract',contract_id:contract});
+ const summary=await val('select public.nrs_bo_sales_summary($1)',[w]);assert.equal(summary.cohorts[0].researched,2);assert.equal(summary.cohorts[0].closed_lost,1);assert.equal(summary.cohorts[0].contracted,1);assert.equal(summary.cohorts[0].live_funded,0);
+ const budget=await val('select public.nrs_bo_budget_summary($1)',[w]);assert.equal(budget.database_policy_ready,false);assert.deepEqual(budget.periods,[]);
+ await assert.rejects(()=>q('select public.nrs_bo_worker_candidates(5)'));
+ await role('authenticated',o);assert.equal(Number(await val('select count(*) from public.nrs_bo_prospects')),0);await assert.rejects(()=>val('select public.nrs_bo_sales_summary($1)',[w]));
+ await role('service_role');assert.deepEqual(await val('select public.nrs_bo_worker_candidates(5)'),[]);
+ await db.exec('RESET ROLE');await assert.rejects(()=>q('update public.nrs_bo_sales_events set to_stage=to_stage'));await q("insert into public.nrs_service_demand(category) values('business_ops')");
+ console.log(JSON.stringify({ok:true,fixture:'isolated PostgreSQL-WASM',reviewedSignals:true,duplicateCompanyDenied:true,stageEvidence:true,contractRequired:true,contractNotCash:true,tenantIsolation:true,workerDisabled:true,immutableSalesEvents:true,externalActions:0}));
+}finally{await db.close()}

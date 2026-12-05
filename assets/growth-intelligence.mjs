@@ -1,6 +1,6 @@
 // Deterministic decision support, never automatic launch authority.
 // Customer-reported demand, coverage and observed outcomes remain distinct.
-export const SERVICE_LABELS=Object.freeze({cleaning:'Home cleaning',turnover:'Rental turnover',detailing:'Mobile detailing',lawn:'Lawn care',cleanout:'Property cleanout',facilities:'Commercial facilities',other:'Something else'});
+export const SERVICE_LABELS=Object.freeze({cleaning:'Home cleaning',turnover:'Rental turnover',detailing:'Mobile detailing',lawn:'Lawn care',cleanout:'Property cleanout',facilities:'Commercial facilities',business_ops:'Managed business operations',other:'Something else'});
 export const SOURCE_LABELS=Object.freeze({direct:'Direct / unknown',google_maps:'Google Maps',google_search:'Google Search',social:'Social media',referral:'Referral',partner:'Partner',other:'Other'});
 const STATES=new Set('AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'.split(' '));
 const text=(v,n)=>typeof v==='string'?v.trim().slice(0,n):'';
@@ -26,7 +26,7 @@ export const CHANNEL_ACTIONS=Object.freeze([
 export function marketDecision(row){
  const requests=n(row.requests),qualified=n(row.qualified),uncovered=n(row.uncovered_qualified),stores=n(row.active_storefronts),docs=n(row.providers_with_current_docs),paid=n(row.processor_paid_records),recurring=n(row.active_recurring_plans),card=n(row.card_enabled),unassigned=n(row.unassigned_next_7d);
  // Pilot thresholds are policy assumptions, not statistically established demand or forecasts.
- const next= !requests&&!stores?['observe','Collect real service requests'] :
+ const next= row.category==='business_ops'?(qualified>=5?['design','Investigate nationwide scoped operations contracts and capacity']:qualified>0?['validate','Confirm recurring workload and written client scope']:requests>0?['review','Review business operations inquiries']:['observe','Collect recurring operational demand']): !requests&&!stores?['observe','Collect real service requests'] :
   stores&&(!docs||unassigned)?['supply','Verify provider coverage and availability; resolve unassigned jobs'] :
   stores&&!card?['payments','Complete payment and refund acceptance tests before enabling cards'] :
   stores&&!paid?['proof','Complete and reconcile real paid work before replicating'] :
@@ -57,6 +57,7 @@ const MODELS=Object.freeze({
  lawn:{offer:'Defined mowing and routine lawn care; recurring schedules subject to season and conditions.',supply:'Equipped providers with appropriate insurance, route capacity and any locally required credentials.',qa:'Property boundaries, agreed scope, safety checks, completion evidence and weather rescheduling.'},
  cleanout:{offer:'Property cleanout estimates based on actual volume, material and lawful disposal requirements.',supply:'Qualified insured hauling providers and approved disposal facilities; validate material restrictions.',qa:'Document agreed items, exclude hazardous materials, verify removal and disposal records.'},
  facilities:{offer:'Scoped commercial facilities work with measurable service standards and agreed recurring frequency.',supply:'Vetted commercial providers with capacity, appropriate credentials, insurance and written service terms.',qa:'Site-specific checklist, issue response, service acceptance and contract compliance.'},
+ business_ops:{offer:'Managed, scoped recurring back-office operations: low-risk data cleanup, workload reporting, structured triage and reviewed response drafts.',supply:'Qualified model and human reviewer capacity; authorized customer work, processor-confirmed funding, no automatic client-system access.',qa:'Verify each input, prepared output, review, customer delivery, feedback and actual direct cost; frontier dispatch requires separately funded authority.'},
  other:{offer:'Research the repeated unmet need before defining a product or service.',supply:'Identify lawful, qualified supply and document why it can meet the need.',qa:'Define measurable acceptance criteria with actual customers before offering delivery.'}
 });
 export function operatingBlueprint(row,zips=[]){
