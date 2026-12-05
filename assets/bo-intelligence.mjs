@@ -16,12 +16,12 @@ export function serviceEvidence(tasks,jobs,deliveries,feedback){
 }
 export async function intelligencePanels({workspace,db,h,rerender,guard,contracts,tasks}){
  const ws=workspace.id,filter='workspace_id=eq.'+encodeURIComponent(ws);
- const [periods,jobs,grants,deliveries,feedback]=await Promise.all([
+ const [periods,jobs,grants,deliveries,feedback,budget]=await Promise.all([
   db.select('nrs_bo_periods',filter+'&select=*&order=created_at.desc&limit=100'),
   db.select('nrs_bo_frontier_jobs',filter+'&select=id,workspace_id,period_id,task_id,state,reserved_cents,charged_cents,model_id,provider_generation_id,result,created_at,review_note&order=created_at.desc&limit=100'),
   db.select('nrs_bo_client_grants',filter+'&select=*&order=created_at.desc&limit=100'),
   db.select('nrs_bo_deliveries',filter+'&select=*&order=released_at.desc&limit=100'),
-  db.select('nrs_bo_feedback',filter+'&select=*&order=created_at.desc&limit=100')
+  db.select('nrs_bo_feedback',filter+'&select=*&order=created_at.desc&limit=100'),db.rpc('nrs_bo_budget_summary',{p_workspace:ws})
  ]);
  const p=(t,c='muted')=>h('p',{class:c},t),panel=(t,...x)=>h('section',{class:'panel'},h('h2',{},t),...x);
  const field=(label,el)=>h('label',{class:'field'},h('span',{},label),el);
@@ -39,10 +39,10 @@ export async function intelligencePanels({workspace,db,h,rerender,guard,contract
  const periodForm=active.length?h('div',{class:'stack'},field('Active contract',con),h('div',{class:'grid2'},field('Start date (UTC)',start),field('End date (exclusive UTC)',end)),h('div',{class:'grid2'},field('Other fulfillment/refund reserve (USD)',reserve),field('Model cap (USD)',cap)),field('Consent evidence reference',ref),h('label',{class:'consent'},ok,h('span',{},'Client expressly agreed to hosted AI processing of permitted non-sensitive work for this period.')),
   button('Create unfunded period','period',()=>cmd('create_period',{contract_id:con.value,starts_on:start.value,ends_on:end.value,other_reserve_cents:cents(reserve.value),model_cap_cents:cents(cap.value),consent_ref:ref.value.trim(),consent:ok.checked}))):p('Authorize a client contract first.');
  const periodRows=periods.map(b=>{
-  const e=periodEconomics(b,jobs),c=contracts.find(c=>c.id===b.contract_id);
+  const snapshot=budget.periods?.find(x=>x.period_id===b.id),c=contracts.find(c=>c.id===b.contract_id);const paid=b.verified_live===true&&b.funding_state==='funded'&&!b.frozen?Number(b.net_cents):0;const e=snapshot?{paid,cap:Number(snapshot.cap_cents),spent:Number(snapshot.charged_cents),held:Number(snapshot.held_cents),available:Math.max(0,Number(snapshot.cap_cents)-Number(snapshot.charged_cents)-Number(snapshot.held_cents))}:{paid,cap:0,spent:0,held:0,available:0};
   const candidates=tasks.filter(t=>t.contract_id===b.contract_id&&t.kind==='response_draft'&&t.state==='escalated'&&t.evidence_mode==='model_not_qualified'&&!jobs.some(j=>j.task_id===t.id));
   const task=sel(candidates.map(t=>[t.id,t.title]));
-  return h('article',{class:'obj'},h('div',{class:'row'},h('h3',{},c?.client_label||'Client period'),status(b.frozen?'frozen':b.funding_state)),p(b.starts_on+' to '+b.ends_on+' · agreed '+money(b.agreed_cents)),p('Processor-observed live net (usable only if unfrozen): '+money(e.paid)+' · planned non-model reserve '+money(b.other_reserve_cents)),p('Model cap '+money(e.cap)+' · charged '+money(e.spent)+' · unresolved reservations '+money(e.held)+' · arithmetic headroom '+money(e.available)),p(b.funding_reason||'No processor observation'),p('Headroom is not authorization: a fresh processor check, qualified model and deployment gates are still required. Recent job sample; server enforces complete ledger.','small muted'),
+  return h('article',{class:'obj'},h('div',{class:'row'},h('h3',{},c?.client_label||'Client period'),status(b.frozen?'frozen':b.funding_state)),p(b.starts_on+' to '+b.ends_on+' · agreed '+money(b.agreed_cents)),p('Processor-observed live net (usable only if unfrozen): '+money(e.paid)+' · planned non-model reserve '+money(b.other_reserve_cents)),p('Model cap '+money(e.cap)+' · charged '+money(e.spent)+' · unresolved reservations '+money(e.held)+' · arithmetic headroom '+money(e.available)),p(b.funding_reason||'No processor observation'),p('Headroom uses server-side totals. It is not authorization: a fresh processor check, qualified model and deployment gates are still required.','small muted'),
     candidates.length&&!b.frozen?h('div',{class:'row'},field('Escalated draft task',task),button('Queue funded draft','queue'+b.id,()=>cmd('queue_frontier',{period_id:b.id,task_id:task.value}))):null);
  });
  const jobRows=jobs.map(j=>{
@@ -64,7 +64,7 @@ export async function intelligencePanels({workspace,db,h,rerender,guard,contract
  }).filter(Boolean);
  const ev=serviceEvidence(tasks,jobs,deliveries,feedback);
  return [
- panel('Customer-funded frontier intelligence',p('Only live available Stripe evidence can fund a model reservation. Sandbox is never live cash. The hosted worker is disabled until approved. These controls do not create a charge or invoke a model.'),periodForm,...periodRows),
+ panel('Customer-funded frontier intelligence',p('Only live available Stripe evidence can fund a model reservation. Sandbox is never live cash. Database policy: '+(budget.database_policy_ready?'qualified workspace policy recorded; runtime gates still apply':'disabled')+'. These controls do not create a charge or invoke a model.'),periodForm,...periodRows),
  panel('Frontier work queue',p('A model draft is not a sent response. Cost is charged to the period only from provider evidence; ambiguous dispatches stay reserved.'),...(jobRows.length?jobRows:[p('No frontier jobs.') ])),
  panel('Customer portal access',h('a',{href:'../client/operations/',target:'_blank',rel:'noopener noreferrer'},'Open customer portal'),p('Explicit account grants only; no customer login to your operator workspace.'),grantForm,...grantRows),
  panel('Reviewed customer delivery',p('Internal acceptance alone is not delivery.'),...(releaseRows.length?releaseRows:[p('No reviewed work with an available authorized recipient.')]),...deliveries.map(d=>h('article',{class:'obj'},p((tasks.find(t=>t.id===d.task_id)?.title||'Work item')+' · released '+new Date(d.released_at).toLocaleString()),p(feedback.find(f=>f.delivery_id===d.id)?'Customer: '+feedback.find(f=>f.delivery_id===d.id).outcome+' · '+feedback.find(f=>f.delivery_id===d.id).rating+'/5':'Awaiting customer feedback')))),
