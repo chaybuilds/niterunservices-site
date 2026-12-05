@@ -242,7 +242,7 @@
   const open=S.props.filter(p=>p.status==='proposed'),act=S.obj.filter(o=>o.status==='active');
   return [head(brand(),(def()?def().name:'')+(S.profile&&S.profile.tagline?' · '+S.profile.tagline:'')),...banner(),
    card('Your business journey',j.el,j.nextI>=0?h('p',{class:'muted'},'Next: ',h('b',{},NEXT[j.nextI]||'')):h('p',{class:'muted'},'Every step has been completed at least once. Keep improving from evidence.')),
-   card('Build and sell',h('p',{class:'muted'},'Create your own service packages and advance prospects from research to independently evidenced payments.'),h('div',{class:'row-actions'},h('a',{class:'btn btn-primary btn-sm',href:'#offer-studio'},'Build an offer'),h('a',{class:'btn btn-outline-dark btn-sm',href:'#acquisition'},'Customer acquisition'))),
+   card('Build and sell',h('p',{class:'muted'},'Create your own service packages and advance prospects from research to independently evidenced payments.'),h('div',{class:'row-actions venture-actions'},h('a',{class:'btn btn-primary btn-sm',href:'#offer-studio'},'Build an offer'),h('a',{class:'btn btn-outline-dark btn-sm',href:'#acquisition'},'Customer acquisition'))),
    card('Action center',h('p',{class:'muted'},'Prioritized next steps based on your current workspace records. Nothing is executed automatically.'),h('div',{class:'stack'},...q.actions.slice(0,6).map(a=>h('div',{class:'svc-row'},h('div',{},h('h3',{},a.title),h('p',{class:'muted'},a.detail)),h('a',{class:'btn btn-outline-dark btn-sm',href:a.href},a.label))))),
    h('div',{class:'kpis'},k(S.opps.length,'Prospects discovered'),k(S.opps.filter(o=>o.website_verified).length,'Websites verified'),k(S.orders.filter(o=>o.status==='delivered').length,'Orders delivered'),
     k(S.aps.filter(a=>a.status==='pending').length,'Awaiting approval'),h('div',{class:'kpi'},h('strong',{class:'money'},usd(t.revenue)),h('span',{},'Revenue recorded'))),
@@ -511,7 +511,7 @@
   const nav=h('nav',{class:'side','aria-label':'Workspace'},h('div',{class:'side-ws'},h('small',{},'YOUR BUSINESS'),h('strong',{},brand())),
    ...NAV.map(([k,t])=>h('a',{href:'#'+k,class:(k===key||(key==='report'&&k==='orders'))?'on':'','aria-current':k===key?'page':null},t,
     k==='pipeline'&&pend?h('span',{class:'count'},String(pend)):null,k==='intelligence'&&openP?h('span',{class:'count'},String(openP)):null)));
-  const main=h('div',{class:'app-main'},h('p',{class:'muted'},'Loading…'));
+  const main=h('div',{class:'app-main'+(['offer-studio','acquisition'].includes(key)?' venture-view':'')},h('p',{class:'muted'},'Loading…'));
   nav.append(h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:()=>guard('manual-refresh',async()=>{await refresh();toast('Workspace refreshed.','good')})},'Refresh workspace'));
   root.replaceChildren(h('div',{class:'app-grid'},nav,main));
   try{const c=key==='report'?await report(arg):key==='activity'?await activity(arg):VIEWS[key]();main.replaceChildren(...[].concat(c))}
