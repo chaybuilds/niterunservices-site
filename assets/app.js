@@ -10,7 +10,7 @@
  const METRICS={qualified_conversations:'Qualified sales conversations',qualified_opportunities:'Qualified opportunities',meetings_booked:'Meetings booked',delivered_audits:'Delivered audits',paying_clients:'Paying clients'};
  const MAT={planned:['Planned','st-plan'],in_development:['In development','st-dev'],implemented:['Implemented','st-dev'],tested:['Tested','st-live'],commercially_available:['Commercially available','st-live'],independently_verified:['Independently verified','st-gold']};
  const DEPTS=['Research','Sales','Marketing','Production','Procurement','Operations','Financial','Intelligence'];
- const NAV=[['overview','Overview'],['ops','Operations'],['identity','1 · Identity & objectives'],['offerings','2 · Catalog & offerings'],['workforce','3 · AI workforce'],['executive','AI Executive'],['opportunities','4 · Opportunities'],
+ const NAV=[['overview','Overview'],['ops','Operations'],['business-ops','Managed business operations'],['identity','1 · Identity & objectives'],['offerings','2 · Catalog & offerings'],['workforce','3 · AI workforce'],['executive','AI Executive'],['opportunities','4 · Opportunities'],
   ['pipeline','5 · Sales pipeline'],['quotes','Quotes & payments'],['orders','6 · Orders & fulfillment'],['performance','7 · Performance'],['intelligence','8 · Intelligence'],
   ['activity','Activity & evidence'],['network','Distribution network'],['buyers','Buyer requests'],['membership','Membership'],['settings','Settings'],['support','Support']];
  const S={user:null,admin:false,defs:[],catalog:[],caps:[],dist:[],apps:[],ws:null,workspaces:[],profile:null,inst:[],obj:[],runs:[],opps:[],aps:[],audit:[],ctl:null,
@@ -685,7 +685,7 @@
    r.photos.length?h('div',{class:'ops-grid'},...r.photos.map(p=>h('figure',{},h('img',{src:p.url,alt:p.phase+' photo',loading:'lazy'}),h('figcaption',{},p.phase+(p.area?' · '+p.area:''))))):empty('No photos.'),
    v.qa&&v.qa.checked_at?h('p',{class:'small'},'QA: ',v.qa.passed?'passed':'failed',' · ',String(v.qa.before_photos),' before / ',String(v.qa.after_photos),' after'):null);
   document.body.append(dlg);dlg.querySelector('button').focus()}catch(e){toast(errMsg(e),'bad')}}
- const VIEWS={overview,executive,quotes,buyers,ops:()=>[],identity,offerings,workforce,opportunities,pipeline,orders,performance,intelligence,network:()=>network(false),membership,settings,
+ const VIEWS={overview,executive,quotes,buyers,ops:()=>[],'business-ops':()=>[],identity,offerings,workforce,opportunities,pipeline,orders,performance,intelligence,network:()=>network(false),membership,settings,
   support:()=>[head('Support'),card(null,h('p',{},'Email ',h('a',{href:'mailto:chayson@niterun.com?subject=NiteRun%20Services%20support'},'chayson@niterun.com'),'. Include your business name, never your password.'))]};
  async function render(){
   const [view,arg]=(location.hash.slice(1)||'overview').split('/');
@@ -697,7 +697,7 @@
     k==='pipeline'&&pend?h('span',{class:'count'},String(pend)):null,k==='intelligence'&&openP?h('span',{class:'count'},String(openP)):null)));
   const main=h('div',{class:'app-main'},h('p',{class:'muted'},'Loading…'));
   root.replaceChildren(h('div',{class:'app-grid'},nav,main));
-  try{const c=key==='report'?await report(arg):key==='activity'?await activity(arg):key==='ops'?await opsView(arg):VIEWS[key]();main.replaceChildren(...[].concat(c))}
+  try{const c=key==='report'?await report(arg):key==='activity'?await activity(arg):key==='ops'?await opsView(arg):key==='business-ops'?await (await import('./business-operations.mjs')).businessOperationsView({workspace:S.ws,role:S.ws?.role,db,h,rerender:()=>main.isConnected?render():Promise.resolve(),guard}):VIEWS[key]();if(!main.isConnected)return;main.replaceChildren(...[].concat(c))}
   catch(e){main.replaceChildren(empty('Could not load this section: '+errMsg(e)))}
  }
  boot();
