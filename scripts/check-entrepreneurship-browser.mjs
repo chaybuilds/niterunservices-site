@@ -22,9 +22,9 @@ const data={
  nrs_workflow_runs:[],nrs_opportunities:[row({id:'opp-one',name:'Fixture Dental',status:'qualified',score:88,website:'https://example.com',website_verified:true,evidence_id:'ev1'}),row({id:'opp-two',name:'Fixture Bakery',status:'new',score:60})],
  nrs_approvals:[row({opportunity_id:'opp-one',status:'approved'})],nrs_audit_events:[],nrs_controls:[{global_execution_enabled:true}],
  nrs_offerings:[row({source:'wholesale',item_id:'website-audit',active:true,retail_cents:12900})],nrs_orders:[row({id:'order-one',opportunity_id:'opp-one',status:'delivered',deliverable_id:'fixture-doc'})],
- nrs_financial_entries:[row({order_id:'order-one',kind:'revenue',verification:'reported',amount_cents:12900})],nrs_proposals:[]
+ nrs_financial_entries:[row({order_id:'order-one',kind:'revenue',verification:'reported',amount_cents:12900})],nrs_proposals:[],nrs_review_missions:[],nrs_review_receipts:[]
 };
-const mock='const data='+JSON.stringify(data)+'; const params=new URLSearchParams(location.search);if(params.has("new-account")){data.nrs_memberships=[];data.nrs_workspaces=[];}if(params.has("market-inactive"))data.nrs_offerings=[];window.fixtureCalls=[]; window.NRS={auth:{user:async()=>({id:'+JSON.stringify(user)+',email:"fixture@example.test"})},db:{select:async(t,q)=>structuredClone(data[t]||[]),rpc:async(n,a)=>{window.fixtureCalls.push([n,a]);if(n==="nrs_set_offering"){if(a.p_workspace!=="fixture-business"||a.p_item!=="website-audit"||a.p_source!=="wholesale"||a.p_active!==true)throw Error("Unexpected offering mutation");data.nrs_offerings=[{workspace_id:a.p_workspace,source:a.p_source,item_id:a.p_item,retail_cents:a.p_retail_cents,active:true}];return null;}if(n!=="nrs_set_opportunity_status")throw Error("Unexpected fixture mutation "+n);const o=data.nrs_opportunities.find(x=>x.id===a.p_opportunity);if(!o||a.p_status!=="qualified")throw Error("Unexpected qualification");o.status=a.p_status;return null;}},newKey:()=>"fixture-key",runWorker:()=>{throw Error("Unexpected worker")},runAudit:()=>{throw Error("Unexpected audit")}};';
+const mock='const data='+JSON.stringify(data)+'; const params=new URLSearchParams(location.search);if(params.has("new-account")){data.nrs_memberships=[];data.nrs_workspaces=[];}if(params.has("market-inactive"))data.nrs_offerings=[];window.fixtureCalls=[]; window.NRS={auth:{user:async()=>({id:'+JSON.stringify(user)+',email:"fixture@example.test"})},db:{select:async(t,q)=>structuredClone(data[t]||[]),rpc:async(n,a)=>{window.fixtureCalls.push([n,a]);if(n==="nrs_schedule_review"){if(a.p_workspace!=="fixture-business"||a.p_objective!=="fixture-obj"||a.p_kind!=="sales.review"||a.p_interval!==15||a.p_max_runs!==4)throw Error("Unexpected schedule request");data.nrs_review_missions.push({id:"fixture-review",workspace_id:a.p_workspace,objective_id:a.p_objective,kind:a.p_kind,state:"active",completed_runs:0,max_runs:a.p_max_runs,interval_minutes:a.p_interval,created_at:"2026-12-05T00:00:00Z",next_due_at:"2026-12-05T00:00:00Z",expires_at:"2026-12-12T00:00:00Z"});return "fixture-review";}if(n==="nrs_control_review"){if(a.p_mission!=="fixture-review"||a.p_state!=="paused")throw Error("Unexpected control request");data.nrs_review_missions[0].state=a.p_state;return null;}if(n==="nrs_set_offering"){if(a.p_workspace!=="fixture-business"||a.p_item!=="website-audit"||a.p_source!=="wholesale"||a.p_active!==true)throw Error("Unexpected offering mutation");data.nrs_offerings=[{workspace_id:a.p_workspace,source:a.p_source,item_id:a.p_item,retail_cents:a.p_retail_cents,active:true}];return null;}if(n!=="nrs_set_opportunity_status")throw Error("Unexpected fixture mutation "+n);const o=data.nrs_opportunities.find(x=>x.id===a.p_opportunity);if(!o||a.p_status!=="qualified")throw Error("Unexpected qualification");o.status=a.p_status;return null;}},newKey:()=>"fixture-key",runWorker:()=>{throw Error("Unexpected worker")},runAudit:()=>{throw Error("Unexpected audit")}};';
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml','.png':'image/png','.ico':'image/x-icon','.woff2':'font/woff2'};
 const {extname}=await import('node:path');
 const server=createServer(async(req,res)=>{
@@ -96,6 +96,16 @@ try{
  await until(()=>evalJS('window.fixtureCalls?.some(x=>x[0]==="nrs_set_offering")&&document.body.textContent.includes("Selected for your business")'),'offering activation');
  assert.deepEqual(await evalJS('window.fixtureCalls'),[['nrs_set_offering',{p_workspace:ws,p_source:'wholesale',p_item:'website-audit',p_retail_cents:14900,p_active:true}]]);
  await width(390);await width(1440);
+ await cmd('Page.navigate',{url:origin+'/app/?review-test=1#review-workforce'});await ready('Recurring missions');
+ assert.ok(await evalJS('document.body.textContent.includes("No recurring reviews authorized yet")'));
+ assert.ok(await evalJS('[...document.querySelectorAll("button")].find(x=>x.textContent.trim()==="Authorize recurring review").disabled'));
+ await evalJS('document.querySelector('+JSON.stringify('[aria-label="Authorize recurring review"]')+').click()');
+ await clickButton('Authorize recurring review');
+ await until(()=>evalJS('window.fixtureCalls?.some(x=>x[0]==="nrs_schedule_review")&&document.body.textContent.includes("0 / 4 completed")'),'schedule recurring review');
+ await clickButton('Pause');
+ await until(()=>evalJS('window.fixtureCalls?.some(x=>x[0]==="nrs_control_review")&&document.body.textContent.includes("paused")'),'pause recurring review');
+ assert.deepEqual(await evalJS('window.fixtureCalls'),[['nrs_schedule_review',{p_workspace:ws,p_objective:'fixture-obj',p_kind:'sales.review',p_interval:15,p_max_runs:4}],['nrs_control_review',{p_mission:'fixture-review',p_state:'paused'}]]);
+ await width(390);await width(1440);
  await cmd('Page.navigate',{url:origin+'/app/?new-account=1'});
  await until(()=>evalJS('document.body.textContent.includes("Choose your starting point")&&document.body.textContent.includes("Start with this service")'),'browse-first onboarding');
  assert.equal(await evalJS('window.fixtureCalls.length'),0);
@@ -104,7 +114,7 @@ try{
  await until(()=>evalJS('document.body.textContent.includes("Establish your business identity")'),'guided pilot setup');
  assert.equal(await evalJS('window.fixtureCalls.length'),0);
  assert.deepEqual(errors,[]);
- console.log(JSON.stringify({ok:true,mode:'isolated fixture',pages:['Offer studio','Customer acquisition','Opportunity marketplace','Browse-first onboarding'],viewports:[390,1440],draftPersistence:true,qualificationRPCFixture:true,marketplaceSelectionRPCFixture:true,setupNoMutation:true,externalActions:0,runtimeErrors:errors.length}));
+ console.log(JSON.stringify({ok:true,mode:'isolated fixture',pages:['Offer studio','Customer acquisition','Opportunity marketplace','Recurring missions','Browse-first onboarding'],viewports:[390,1440],draftPersistence:true,qualificationRPCFixture:true,marketplaceSelectionRPCFixture:true,recurringReviewRPCFixture:true,setupNoMutation:true,externalActions:0,runtimeErrors:errors.length}));
 }finally{
  socket?.close();child.kill();await new Promise(r=>server.close(r));
  await sleep(250);await rm(dir,{recursive:true,force:true,maxRetries:3,retryDelay:200}).catch(()=>{});
