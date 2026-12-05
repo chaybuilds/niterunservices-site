@@ -109,7 +109,7 @@ BEGIN
  SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) INTO cs FROM (
  SELECT c.id,c.client_label,c.scope,c.daily_task_cap,g.access_until FROM public.nrs_bo_client_grants g JOIN public.nrs_bo_contracts c ON c.id=g.contract_id WHERE g.user_id=u AND nrs_bo_private.client_current(c.id,u) ORDER BY g.created_at DESC LIMIT 30)x;
  SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) INTO ts FROM (
- SELECT t.id,t.contract_id,t.kind,t.title,CASE WHEN t.state IN ('review','escalated','accepted','rejected') THEN 'under_review' ELSE t.state END AS state,t.created_at
+ SELECT t.id,t.contract_id,t.kind,t.title,CASE WHEN EXISTS(SELECT 1 FROM public.nrs_bo_deliveries d WHERE d.task_id=t.id AND d.recipient_user_id=u) THEN 'delivered' WHEN t.state='accepted' THEN 'awaiting_release' WHEN t.state='rejected' THEN 'closed' WHEN t.state IN ('review','escalated') THEN 'under_review' ELSE t.state END AS state,t.created_at
  FROM public.nrs_bo_tasks t WHERE t.created_by=u AND nrs_bo_private.client_current(t.contract_id,u) ORDER BY t.created_at DESC LIMIT 100)x;
  SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) INTO ds FROM (
  SELECT d.id,d.contract_id,d.task_id,t.title,d.result,d.evidence_mode,d.released_at,f.rating,f.outcome FROM public.nrs_bo_deliveries d JOIN public.nrs_bo_tasks t ON t.id=d.task_id
