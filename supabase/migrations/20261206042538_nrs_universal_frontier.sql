@@ -65,6 +65,33 @@ DO $$DECLARE t text;BEGIN
   EXECUTE format('CREATE TRIGGER %I BEFORE UPDATE OR DELETE ON public.%I FOR EACH ROW EXECUTE FUNCTION public.nrs_forbid_mutation()',t||'_immutable',t);
  END LOOP;
 END $$;
+-- Qualifications and grants are append-only except for a one-way revocation.
+CREATE FUNCTION nrs_bo_private.uf_revoke_only() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
+BEGIN
+ IF TG_OP='DELETE' THEN RAISE EXCEPTION 'qualification/grant history immutable';END IF;
+ IF OLD.revoked_at IS NOT NULL OR NEW.revoked_at IS NULL OR to_jsonb(OLD)-'revoked_at' IS DISTINCT FROM to_jsonb(NEW)-'revoked_at' THEN RAISE EXCEPTION 'only one-way revocation allowed';END IF;RETURN NEW;
+END $$;
+CREATE TRIGGER nrs_uf_routes_revoke_only BEFORE UPDATE OR DELETE ON nrs_bo_private.uf_routes FOR EACH ROW EXECUTE FUNCTION nrs_bo_private.uf_revoke_only();
+CREATE TRIGGER nrs_uf_period_grants_revoke_only BEFORE UPDATE OR DELETE ON nrs_bo_private.uf_period_grants FOR EACH ROW EXECUTE FUNCTION nrs_bo_private.uf_revoke_only();
+REVOKE ALL ON FUNCTION nrs_bo_private.uf_revoke_only() FROM PUBLIC,anon,authenticated,service_role;
+-- A council result does not bypass the existing independent human review/delivery guard.
+CREATE FUNCTION nrs_bo_private.uf_release_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE u public.nrs_uf_councils%ROWTYPE;
+BEGIN
+ IF NEW.frontier_job_id IS NULL THEN RETURN NEW;END IF;
+ SELECT * INTO u FROM public.nrs_uf_councils WHERE job_id=NEW.frontier_job_id;
+ IF NOT FOUND THEN RETURN NEW;END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.nrs_uf_settlements s WHERE s.job_id=u.job_id AND s.state='review') OR NOT EXISTS(
+ SELECT 1 FROM nrs_bo_private.uf_period_grants g JOIN nrs_bo_private.uf_routes a ON a.id=u.primary_route JOIN nrs_bo_private.uf_routes b ON b.id=u.critic_route
+ JOIN public.nrs_bo_periods p ON p.id=u.period_id JOIN public.nrs_bo_contracts c ON c.id=p.contract_id AND c.workspace_id=p.workspace_id
+ WHERE g.period_id=u.period_id AND g.revoked_at IS NULL AND g.expires_at>now() AND a.lab=ANY(g.labs) AND b.lab=ANY(g.labs)
+ AND a.revoked_at IS NULL AND b.revoked_at IS NULL AND c.authorized_until=u.authority_until AND c.authorized_by=u.authority_actor
+ AND u.authority_hash=encode(sha256(convert_to(jsonb_build_object('ref',c.authorization_ref,'scope',c.scope,'hosted',p.hosted_consent_ref)::text,'UTF8')),'hex')
+ ) THEN RAISE EXCEPTION 'current council authorization and review receipt required';END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION nrs_bo_private.uf_release_guard() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER nrs_uf_delivery_guard BEFORE INSERT ON public.nrs_bo_deliveries FOR EACH ROW EXECUTE FUNCTION nrs_bo_private.uf_release_guard();
 CREATE FUNCTION nrs_bo_private.uf_reserve(r nrs_bo_private.uf_routes) RETURNS int LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
  SELECT greatest(1,ceil((r.max_input_tokens*r.input_microusd_per_token+r.max_output_tokens*r.output_microusd_per_token)/10000)::int)
 $$;
