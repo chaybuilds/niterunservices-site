@@ -14,7 +14,7 @@ CREATE TABLE public.nrs_ed_briefs(
 );
 CREATE TABLE public.nrs_ed_intakes(
  workspace_id uuid NOT NULL REFERENCES public.nrs_workspaces(id) ON DELETE RESTRICT,fetch_id bigint NOT NULL REFERENCES public.nrs_ed_briefs(fetch_id) ON DELETE RESTRICT,
- batch_key uuid NOT NULL,reviewed_by uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,reviewed_at timestamptz NOT NULL DEFAULT now(),
+ batch_key uuid NOT NULL,payload_sha256 text NOT NULL CHECK(payload_sha256 ~ '^[a-f0-9]{64}$'),reviewed_by uuid NOT NULL REFERENCES auth.users(id) ON DELETE RESTRICT,reviewed_at timestamptz NOT NULL DEFAULT now(),
  result jsonb NOT NULL CHECK(jsonb_typeof(result)='object'),PRIMARY KEY(workspace_id,fetch_id),UNIQUE(workspace_id,batch_key)
 );
 CREATE TABLE public.nrs_ed_outcomes(
@@ -93,19 +93,20 @@ END $$;
 -- Exact reviewed source, one selected candidate per company/day, and the existing CRM import receipt.
 CREATE FUNCTION nrs_bo_private.ed_intake(w uuid,p_fetch bigint,p_job text,p_batch uuid,p_estimates jsonb,p_consent boolean) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
-DECLARE u uuid;x record;j jsonb;src jsonb;packet jsonb;res jsonb;old public.nrs_ed_intakes%ROWTYPE;k text;v numeric;
+DECLARE u uuid;x record;j jsonb;src jsonb;packet jsonb;res jsonb;old public.nrs_ed_intakes%ROWTYPE;k text;v numeric;h text;
 BEGIN
  u:=public.nrs_require_manager(w);
  IF p_consent IS DISTINCT FROM true OR p_batch IS NULL OR p_job IS NULL OR jsonb_typeof(p_estimates) IS DISTINCT FROM 'object' OR p_estimates-ARRAY['estimated_fee_cents','estimated_cost_cents','acquisition_cost_cents','downside_cents']<>'{}'::jsonb THEN RAISE EXCEPTION 'reviewed public evidence and explicit assumptions required';END IF;
  FOREACH k IN ARRAY ARRAY['estimated_fee_cents','estimated_cost_cents','acquisition_cost_cents','downside_cents'] LOOP
   IF jsonb_typeof(p_estimates->k) IS DISTINCT FROM 'number' THEN RAISE EXCEPTION 'numeric estimates required';END IF;
-  v:=(p_estimates->>k)::numeric;IF v<0 OR v<>trunc(v) OR v>CASE WHEN k IN ('estimated_fee_cents','estimated_cost_cents') THEN 10000000 ELSE 1000000 END THEN RAISE EXCEPTION 'estimate outside bounds';END IF;
+  v:=(p_estimates->>k)::numeric;IF v<0 OR v<>trunc(v) OR v>(CASE WHEN k IN ('estimated_fee_cents','estimated_cost_cents') THEN 10000000 ELSE 1000000 END) THEN RAISE EXCEPTION 'estimate outside bounds';END IF;
  END LOOP;
  PERFORM 1 FROM public.nrs_controls WHERE id=1 AND global_execution_enabled FOR SHARE;IF NOT FOUND THEN RAISE EXCEPTION 'execution stopped';END IF;
  PERFORM 1 FROM public.nrs_workspaces WHERE id=w AND NOT paused FOR UPDATE;IF NOT FOUND THEN RAISE EXCEPTION 'workspace paused';END IF;
  PERFORM public.nrs_require_manager(w);
+ h:=encode(sha256(convert_to(jsonb_build_object('job',p_job,'estimates',p_estimates)::text,'UTF8')),'hex');
  SELECT * INTO old FROM public.nrs_ed_intakes WHERE workspace_id=w AND fetch_id=p_fetch;
- IF FOUND THEN IF old.batch_key=p_batch THEN RETURN old.result;END IF;RAISE EXCEPTION 'source already imported to workspace';END IF;
+ IF FOUND THEN IF old.batch_key=p_batch AND old.payload_sha256=h THEN RETURN old.result;END IF;RAISE EXCEPTION 'source already imported to workspace';END IF;
  SELECT f.source,b.observed_at,b.candidates INTO x FROM public.nrs_ed_fetches f JOIN public.nrs_ed_briefs b ON b.fetch_id=f.id WHERE f.id=p_fetch AND b.status='observed' AND b.observed_at>=now()-interval '48 hours'
  AND NOT EXISTS(SELECT 1 FROM public.nrs_ed_fetches f2 JOIN public.nrs_ed_briefs b2 ON b2.fetch_id=f2.id WHERE f2.source=f.source AND f2.id>f.id);
  IF NOT FOUND THEN RAISE EXCEPTION 'current source evidence required';END IF;
@@ -114,18 +115,39 @@ BEGIN
  src:=nrs_bo_private.ed_source(x.source);
  packet:=jsonb_build_object('schema','nrs.business-research.v1','adapter_id','public.research.v1','records',jsonb_build_array(p_estimates||jsonb_build_object('company',src->>'company','segment',src->>'segment','signal_type','hiring_signal','source_url',j->>'source_url','observed_on',(x.observed_at AT TIME ZONE 'UTC')::date,'signal_summary','Public employer board lists '||(j->>'title')||'. Hiring signal only; no purchase intent or contact consent established.','possible_scope',jsonb_build_array('workload_report'))));
  res:=nrs_bo_private.import_research(w,p_batch,packet,'Manager reviewed current public board receipt '||p_fetch::text||'; pricing and conversion assumptions are not observed facts.');
- INSERT INTO public.nrs_ed_intakes(workspace_id,fetch_id,batch_key,reviewed_by,result) VALUES(w,p_fetch,p_batch,u,res);
+ INSERT INTO public.nrs_ed_intakes(workspace_id,fetch_id,batch_key,payload_sha256,reviewed_by,result) VALUES(w,p_fetch,p_batch,h,u,res);
  RETURN res;
 END $$;
--- Independent machine check of already prepared deterministic results; never approves or releases.
+-- Reproducibility check of already prepared deterministic results; never approves or releases.
 CREATE FUNCTION nrs_bo_private.ed_check_task(p_kind text,p_input jsonb,p_result jsonb) RETURNS boolean LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
 BEGIN
  IF p_kind NOT IN ('data_cleanup','workload_report','request_triage') OR p_result IS NULL THEN RETURN false;END IF;
  RETURN nrs_bo_private.prepare(p_kind,p_input)=p_result;
 EXCEPTION WHEN others THEN RETURN false;END $$;
+-- Harden the existing client release path, without changing existing deliveries or allowing any new held-unit action.
+CREATE FUNCTION nrs_bo_private.ed_release_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE t public.nrs_bo_tasks%ROWTYPE;j public.nrs_bo_frontier_jobs%ROWTYPE;p public.nrs_bo_periods%ROWTYPE;c public.nrs_bo_contracts%ROWTYPE;
+BEGIN
+ SELECT * INTO t FROM public.nrs_bo_tasks WHERE id=NEW.task_id AND workspace_id=NEW.workspace_id AND contract_id=NEW.contract_id;
+ IF NOT FOUND THEN RAISE EXCEPTION 'matching scoped task required';END IF;
+ SELECT * INTO c FROM public.nrs_bo_contracts WHERE id=t.contract_id AND workspace_id=t.workspace_id;
+ IF NOT FOUND OR c.state<>'active' OR c.authorized_until<=now() OR NOT t.kind=ANY(c.scope) OR NOT nrs_bo_private.client_current(c.id,NEW.recipient_user_id) OR NOT coalesce((SELECT global_execution_enabled FROM public.nrs_controls WHERE id=1),false) OR EXISTS(SELECT 1 FROM public.nrs_workspaces WHERE id=t.workspace_id AND paused) THEN RAISE EXCEPTION 'current customer authority and execution required';END IF;
+ IF NEW.evidence_mode='deterministic_internal' THEN
+  IF t.state<>'accepted' OR t.reviewed_by IS NULL OR t.reviewed_by=t.created_by OR NOT EXISTS(SELECT 1 FROM public.nrs_memberships WHERE workspace_id=t.workspace_id AND user_id=t.reviewed_by AND role IN ('owner','admin')) OR NEW.result IS DISTINCT FROM t.result
+   OR NOT nrs_bo_private.ed_check_task(t.kind,t.input,t.result) THEN RAISE EXCEPTION 'separate human review and reproducible result required';END IF;
+ ELSIF NEW.evidence_mode='frontier_reviewed' THEN
+  SELECT * INTO j FROM public.nrs_bo_frontier_jobs WHERE id=NEW.frontier_job_id AND task_id=t.id AND workspace_id=t.workspace_id;
+  IF NOT FOUND OR j.state<>'accepted' OR j.reviewed_by IS NULL OR j.reviewed_by IN (t.created_by,j.created_by) OR NOT EXISTS(SELECT 1 FROM public.nrs_memberships WHERE workspace_id=t.workspace_id AND user_id=j.reviewed_by AND role IN ('owner','admin')) OR NEW.result IS DISTINCT FROM jsonb_build_object('draft',j.result->>'draft','status','reviewed draft; no external action') THEN RAISE EXCEPTION 'separate reviewed frontier draft required';END IF;
+  SELECT * INTO p FROM public.nrs_bo_periods WHERE id=j.period_id AND workspace_id=t.workspace_id AND contract_id=c.id;
+  IF NOT FOUND OR p.frozen OR NOT p.verified_live OR p.funding_state<>'funded' OR p.disputed OR p.refund_cents<>0 OR p.observed_at IS NULL OR p.observed_at<now()-interval '5 minutes' OR current_date<p.starts_on OR current_date>=p.ends_on THEN RAISE EXCEPTION 'fresh live funded evidence required';END IF;
+ ELSE RAISE EXCEPTION 'unsupported evidence class';END IF;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION nrs_bo_private.ed_release_guard() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER nrs_ed_delivery_guard BEFORE INSERT ON public.nrs_bo_deliveries FOR EACH ROW EXECUTE FUNCTION nrs_bo_private.ed_release_guard();
 CREATE FUNCTION nrs_bo_private.ed_measure(w uuid) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
  SELECT jsonb_build_object('prospects',(SELECT count(*) FROM public.nrs_bo_prospects WHERE workspace_id=w),'contracted_prospects',(SELECT count(*) FROM public.nrs_bo_prospects WHERE workspace_id=w AND stage='contracted'),
- 'closed_lost',(SELECT count(*) FROM public.nrs_bo_prospects WHERE workspace_id=w AND stage='lost'),
+ 'closed_lost',(SELECT count(*) FROM public.nrs_bo_prospects WHERE workspace_id=w AND stage='closed_lost'),
  'funded_prospects',(SELECT count(*) FROM public.nrs_bo_prospects p WHERE p.workspace_id=w AND p.stage='contracted' AND EXISTS(SELECT 1 FROM public.nrs_bo_periods f WHERE f.workspace_id=w AND f.contract_id=p.linked_contract AND f.verified_live AND f.funding_state='funded' AND NOT f.frozen AND NOT f.disputed AND f.refund_cents=0)),
  'reviewed_imports',(SELECT count(*) FROM public.nrs_ed_intakes WHERE workspace_id=w),
  'qa_passed',(SELECT count(*) FROM public.nrs_ed_quality q JOIN public.nrs_bo_tasks t ON t.id=q.task_id WHERE q.workspace_id=w AND q.passed AND q.input_sha256=encode(sha256(convert_to(t.input::text,'UTF8')),'hex') AND q.output_sha256=encode(sha256(convert_to(t.result::text,'UTF8')),'hex')),
