@@ -3,8 +3,10 @@ export function scenario({price_cents,cost_cents,volume,acquisition_cents}){
  if(![price_cents,cost_cents,volume,acquisition_cents].every(Number.isSafeInteger)||price_cents<100||cost_cents<0||volume<1||volume>10000||acquisition_cents<0||Math.max(price_cents,cost_cents,acquisition_cents)>10000000)throw Error('Invalid planning values');
  return {revenue:price_cents*volume,contribution:(price_cents-cost_cents)*volume-acquisition_cents};
 }
+import {isAIUnit} from './ai-native-intelligence.mjs';
 export function unitHref(unit){
  const id=unit.workspace_id;if(typeof id!=='string'||!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id))throw Error('Invalid workspace ID');
+ if(isAIUnit(unit.package_id))return '../intelligence/?workspace='+encodeURIComponent(id);
  return '../../app/?workspace='+encodeURIComponent(id)+'#'+(unit.package_id==='business_ops'?'business-ops':unit.package_id?'ops/storefront':'overview');
 }
 const USD=n=>Number(n/100).toLocaleString('en-US',{style:'currency',currency:'USD'});
@@ -67,7 +69,7 @@ async function start(){
     const note=textarea({rows:2,maxlength:500,placeholder:'Summary and evidence for the independent reviewer'}),ok=h('input',{type:'checkbox'});
     return h('article',{class:'obj'},h('div',{class:'row'},h('h3',{},u.name),h('span',{class:'st st-dev'},u.review_state.replaceAll('_',' '))),p((template?.name||u.package_id)+' · '+(template?.market_scope==='national'?'Remote market':u.city+', '+u.state)),
      p('Commercial hold: no public bookings, checkout, legacy executive grants or customer model execution. Internal review does not release this hold.'),
-     h('a',{class:'btn btn-outline-dark btn-sm',href:unitHref(u)},u.package_id==='business_ops'?'Open managed operations':'Configure private storefront and services'),
+     h('a',{class:'btn btn-outline-dark btn-sm',href:unitHref(u)},isAIUnit(u.package_id)?'Open AI intelligence workspace':u.package_id==='business_ops'?'Open managed operations':'Configure private storefront and services'),
      h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/demand/?workspace='+encodeURIComponent(u.workspace_id)},'Demand and capacity workspace'),
      h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/commercial/?workspace='+encodeURIComponent(u.workspace_id)},'Commercial readiness and workforce'),
      h('div',{class:'grid2'},h('div',{class:'obj'},h('strong',{},i.setup_recorded+' / '+i.setup_total),p('Owner evidence records')),h('div',{class:'obj'},h('strong',{},i.next_step),p('Recommended next step')),h('div',{class:'obj'},h('strong',{},i.demand_90d==null?'Insufficient cohort':String(i.demand_90d)),p('Open network requests, last 90 days (aggregate only)')),h('div',{class:'obj'},h('strong',{},i.qualified_90d==null?'Insufficient cohort':String(i.qualified_90d)),p('Qualified network requests; not assigned customers'))),
