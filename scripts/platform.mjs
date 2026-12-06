@@ -126,7 +126,7 @@ export function platformPages(kit,{href,esc,icon}){
    <div class="hero-copy"><div class="eyebrow"><span class="eyebrow-rule"></span> NITERUN SERVICES · COMMERCIAL INFRASTRUCTURE</div>
    <h1 id="hero-title">AI that does the work of <em>building and operating</em> your business.</h1>
    <p class="hero-lead">Launch your own independent business on NITERUN’s persistent AI workforce, wholesale production network and commercial distribution network. You own the business. We provide the infrastructure.</p>
-   <div class="hero-actions"><a class="btn btn-primary" href="../signup/">Launch your business ${icon('arrow',19)}</a><a class="btn btn-outline" href="../businesses/">See business models</a></div>
+   <div class="hero-actions"><a class="btn btn-primary" href="portfolio/">Start your private enterprise ${icon('arrow',19)}</a><a class="btn btn-outline" href="../businesses/">See business models</a></div>
    <div class="hero-details"><span>${icon('check',17)} Your brand, customers and prices</span><span>${icon('check',17)} Every action authorized by you</span><span>${icon('check',17)} Evidence for every result</span></div></div>
    <div class="hero-art"><div class="console" aria-label="Infrastructure layers" role="img">
     <div class="console-head"><span></span><span></span><span></span><b>WHAT POWERS EVERY BUSINESS</b></div>
@@ -291,6 +291,7 @@ export function platformPages(kit,{href,esc,icon}){
  authPage('/login/','Log in','login');authPage('/signup/','Launch your business','signup');
 
  const appShell=(route,title,bodyClass,script,main)=>add(route.slice(1)+'index.html',{title,route,depth:1,robots:'noindex,nofollow',bodyClass:'app-page '+bodyClass,scripts:['nrs-config.js','nrs-client.js',script],desc:title,content:main});
+ add('enterprise/portfolio/index.html',{title:'Enterprise portfolio',route:'/enterprise/portfolio/',depth:2,robots:'noindex,nofollow',bodyClass:'app-page admin',scripts:['nrs-config.js','nrs-client.js','enterprise-portfolio.mjs'],desc:'Choose a versioned business model and provision a private enterprise workspace.',content:'<div class="app" data-enterprise-portfolio><div class="app-loading">Loading your portfolio…</div></div>'});
  add('client/operations/index.html',{title:'Customer operations workspace',route:'/client/operations/',depth:2,robots:'noindex,nofollow',bodyClass:'app-page admin',scripts:['nrs-config.js','nrs-client.js','bo-client.js'],desc:'Private, contract-scoped customer operations workspace.',content:'<div class="app" data-bo-client><div class="app-loading">Checking access…</div></div>'});
  appShell('/app/','Business workspace','dash','app.js',`<div class="app" data-app><div class="app-loading" data-loading>Loading your business…</div></div><noscript><p class="wrap">The workspace needs JavaScript.</p></noscript>`);
  add('admin/growth/index.html',{title:'Growth & market density',route:'/admin/growth/',depth:2,robots:'noindex,nofollow',bodyClass:'app-page admin',scripts:['nrs-config.js','nrs-client.js','growth-admin.js'],desc:'Private demand and market intelligence.',content:'<div class="app" data-growth-admin><div class="app-loading">Checking access…</div></div>'});
@@ -343,7 +344,7 @@ export function platformPages(kit,{href,esc,icon}){
   'Own an independent service company (cleaning, rental turnovers, detailing, lawn care) run on NiteRun’s operating platform. Disclosure document before any agreement.',
   `<section class="hero ops-hero"><div class="wrap"><div class="eyebrow"><span class="eyebrow-rule"></span> NITERUN ENTERPRISE NETWORK</div>
    <h1>Own the company. <em>The platform runs the operations.</em></h1>
-   <p class="hero-lead">You own an independent service company in your area. NiteRun provides the operating system we use for our own company: booking and recurring billing, contractor hiring and credentials, scheduling, checklist and photo quality control, and profit tracking per visit.</p></div></section>
+   <p class="hero-lead">You own an independent service company in your area. NiteRun provides the operating system we use for our own company: booking and recurring billing, contractor hiring and credentials, scheduling, checklist and photo quality control, and profit tracking per visit.</p><div class="hero-actions"><a class="btn btn-primary" href="../enterprise/portfolio/">Start a free private enterprise workspace</a></div><p class="muted small">Private setup is not a purchase, franchise agreement or commercial launch. Ownership offers and paid operations remain subject to separate requirements.</p></div></section>
    <section class="section"><div class="wrap ops-steps"><div><b>1</b><h3>Apply</h3><p>Free. Tell us your market and the kind of company you want to run.</p></div>
    <div><b>2</b><h3>Disclosure document</h3><p>You receive the full franchise disclosure document and confirm receipt.</p></div>
    <div><b>3</b><h3>Waiting period</h3><p>At least 14 days to review it with your own attorney or accountant. No payment or signature before then.</p></div>
