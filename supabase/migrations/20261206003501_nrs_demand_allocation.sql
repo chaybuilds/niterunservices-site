@@ -73,7 +73,7 @@ CREATE FUNCTION nrs_bo_private.da_eligible(p_workspace uuid,p_request uuid,p_ign
  )
 $$;
 CREATE FUNCTION nrs_bo_private.da_candidates(p_request uuid) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
- SELECT coalesce(jsonb_agg(to_jsonb(z) ORDER BY z.open_referrals,z.last_offer NULLS FIRST,z.workspace_id),'[]'::jsonb) FROM (
+ SELECT coalesce(jsonb_agg(jsonb_build_object('workspace_id',z.workspace_id,'brand',z.brand) ORDER BY z.open_referrals,z.last_offer NULLS FIRST,z.workspace_id),'[]'::jsonb) FROM (
  SELECT s.workspace_id,s.brand,c.approved_slots,
  (SELECT count(*) FROM public.nrs_da_referrals r WHERE r.workspace_id=s.workspace_id AND r.state IN ('offered','accepted') AND r.expires_at>now()) AS open_referrals,
  (SELECT max(r.consent_at) FROM public.nrs_da_referrals r WHERE r.workspace_id=s.workspace_id) AS last_offer
@@ -127,7 +127,7 @@ BEGIN
   ELSIF p_action='approve_capacity' THEN
    SELECT * INTO c FROM public.nrs_da_capacity WHERE workspace_id=p_workspace;
    v_slots:=(p_payload->>'slots')::int;v_days:=(p_payload->>'days')::int;
-   IF NOT FOUND OR c.state<>'pending' OR u=c.proposed_by OR v_slots IS NULL OR v_slots NOT BETWEEN 1 AND c.requested_slots OR v_days IS NULL OR v_days NOT BETWEEN 1 AND 7 OR char_length(note) NOT BETWEEN 8 AND 500 OR p_payload->'consent' IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'independent capacity review required'; END IF;
+   IF NOT FOUND OR c.state<>'pending' OR EXISTS(SELECT 1 FROM public.nrs_ep_units WHERE workspace_id=p_workspace) OR u=c.proposed_by OR v_slots IS NULL OR v_slots NOT BETWEEN 1 AND c.requested_slots OR v_days IS NULL OR v_days NOT BETWEEN 1 AND 7 OR char_length(note) NOT BETWEEN 8 AND 500 OR p_payload->'consent' IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'independent capacity review required'; END IF;
    UPDATE public.nrs_da_capacity SET approved_slots=v_slots,approved_by=u,approved_until=now()+make_interval(days=>v_days),approval_note=note,state='approved' WHERE workspace_id=p_workspace;
    kind:='capacity.approved';
   ELSE
@@ -146,7 +146,8 @@ BEGIN
   PERFORM 1 FROM public.nrs_service_demand WHERE id=d FOR UPDATE;
   PERFORM 1 FROM public.nrs_workspaces WHERE id=w FOR UPDATE;
   IF NOT nrs_bo_private.da_buyer_current(d,u) OR NOT nrs_bo_private.da_eligible(w,d,NULL) THEN RAISE EXCEPTION 'current eligible capacity unavailable';END IF;
-  UPDATE public.nrs_da_referrals SET state='expired',updated_at=now() WHERE request_id=d AND state IN ('offered','accepted') AND expires_at<=now();
+  WITH expired AS (UPDATE public.nrs_da_referrals SET state='expired',updated_at=now() WHERE request_id=d AND state IN ('offered','accepted') AND expires_at<=now() RETURNING id,request_id,workspace_id)
+  INSERT INTO public.nrs_da_events(request_id,workspace_id,referral_id,kind) SELECT request_id,workspace_id,id,'referral.expired' FROM expired;
   IF EXISTS(SELECT 1 FROM public.nrs_da_referrals WHERE request_id=d AND state IN ('offered','accepted')) THEN RAISE EXCEPTION 'one open referral per request'; END IF;
   INSERT INTO public.nrs_da_referrals(request_id,workspace_id,expires_at) VALUES(d,w,now()+interval '24 hours') RETURNING id INTO rid;
   INSERT INTO public.nrs_da_events(request_id,workspace_id,referral_id,kind,actor,evidence) VALUES(d,w,rid,'referral.offered',u,jsonb_build_object('customer_choice',true,'share_scope','category, city, state, ZIP, timing and cadence only','booking',false));
@@ -214,6 +215,7 @@ END $$;
 CREATE FUNCTION nrs_bo_private.da_tick() RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE d record;r record;n int:=0;ex int:=0;cs jsonb;ids uuid[];old public.nrs_da_decisions%ROWTYPE;why text;
 BEGIN
+ IF NOT pg_try_advisory_xact_lock(738901,1) THEN RETURN jsonb_build_object('busy',true,'processed',0,'external_actions',0,'spend_cents',0);END IF;
  IF NOT coalesce((SELECT global_execution_enabled FROM public.nrs_controls WHERE id=1 FOR SHARE),false) THEN RETURN jsonb_build_object('stopped',true,'processed',0,'external_actions',0,'spend_cents',0);END IF;
  FOR r IN SELECT x.id,x.request_id,x.workspace_id FROM public.nrs_da_referrals x WHERE x.state IN ('offered','accepted') AND x.expires_at<=now() ORDER BY x.expires_at LIMIT 100 FOR UPDATE OF x SKIP LOCKED LOOP
   UPDATE public.nrs_da_referrals SET state='expired',updated_at=now() WHERE id=r.id;
@@ -221,7 +223,7 @@ BEGIN
  END LOOP;
  FOR d IN SELECT x.id,x.category FROM public.nrs_service_demand x LEFT JOIN public.nrs_da_decisions a ON a.request_id=x.id
   WHERE x.status='qualified' AND x.created_at>=now()-interval '30 days' AND (a.evaluated_at IS NULL OR a.evaluated_at<now()-interval '1 hour')
-  ORDER BY a.evaluated_at NULLS FIRST,x.created_at LIMIT 20 FOR UPDATE OF x SKIP LOCKED LOOP
+  ORDER BY a.evaluated_at NULLS FIRST,x.created_at,x.id LIMIT 20 LOOP
   cs:=nrs_bo_private.da_candidates(d.id);
   SELECT coalesce(array_agg((z->>'workspace_id')::uuid ORDER BY ord),'{}'::uuid[]) INTO ids FROM jsonb_array_elements(cs) WITH ORDINALITY t(z,ord);
   why:=CASE WHEN d.category='business_ops' THEN 'Remote operations commercial qualification pending' WHEN d.category='other' THEN 'Unsupported service scope: investigate' WHEN cardinality(ids)=0 THEN 'No currently eligible, independently approved capacity' ELSE 'Eligible shortlist: await verified customer choice' END;
