@@ -94,6 +94,7 @@ CREATE FUNCTION nrs_bo_private.da_claim(p_key uuid) RETURNS uuid LANGUAGE plpgsq
 DECLARE u uuid:=auth.uid();d uuid;
 BEGIN
  IF u IS NULL OR p_key IS NULL THEN RAISE EXCEPTION 'verified request receipt and account required'; END IF;
+ PERFORM pg_advisory_xact_lock(738901,1);
  SELECT r.id INTO d FROM public.nrs_service_demand r JOIN auth.users a ON a.id=u
  WHERE r.request_key=p_key AND a.email_confirmed_at IS NOT NULL AND lower(btrim(a.email))=lower(btrim(r.contact_email))
  AND r.consent_at IS NOT NULL AND r.created_at>=now()-interval '30 days' AND r.status IN ('submitted','qualified') FOR UPDATE OF r;
@@ -110,6 +111,7 @@ CREATE FUNCTION nrs_bo_private.da_command(p_workspace uuid,p_action text,p_paylo
 DECLARE u uuid:=auth.uid();c public.nrs_da_capacity%ROWTYPE;r public.nrs_da_referrals%ROWTYPE;d uuid;w uuid;rid uuid;v_slots int;v_days int;note text;kind text;v_state text;
 BEGIN
  IF u IS NULL OR jsonb_typeof(p_payload) IS DISTINCT FROM 'object' OR octet_length(p_payload::text)>3000 THEN RAISE EXCEPTION 'invalid authorized command'; END IF;
+ PERFORM pg_advisory_xact_lock(738901,1);
  note:=btrim(coalesce(p_payload->>'note',''));
  IF note ~* '(sk_(live|test)_[a-z0-9_-]+|whsec_[a-z0-9_-]+|sb_secret_[a-z0-9_-]+|[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,})' THEN RAISE EXCEPTION 'only non-sensitive evidence references allowed'; END IF;
  IF p_action IN ('propose_capacity','approve_capacity','pause_capacity') THEN
