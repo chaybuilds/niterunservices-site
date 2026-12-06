@@ -74,20 +74,20 @@ CREATE FUNCTION nrs_bo_private.ce_subject_current(w uuid,k text,s uuid) RETURNS 
 $$;
 CREATE FUNCTION nrs_bo_private.ce_workforce_current(f public.nrs_ce_workforce) RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
  SELECT f.state='approved' AND f.valid_until>now() AND f.reviewed_by<>f.proposed_by
- AND nrs_bo_private.ce_manager_current(f.workspace_id,f.proposed_by) AND nrs_bo_private.ce_admin_current(f.reviewed_by)
+ AND nrs_bo_private.ce_manager_current(f.workspace_id,f.proposed_by) AND nrs_bo_private.ce_admin_current(f.reviewed_by) AND NOT nrs_bo_private.ce_manager_current(f.workspace_id,f.reviewed_by)
  AND nrs_bo_private.ce_subject_current(f.workspace_id,f.kind,f.subject_id)
  AND NOT EXISTS(SELECT 1 FROM public.nrs_workspaces WHERE id=f.workspace_id AND paused)
 $$;
 CREATE FUNCTION nrs_bo_private.ce_gate_current(g public.nrs_ce_gates) RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
  SELECT g.review_state='accepted' AND g.valid_until>now() AND g.reviewed_by<>g.proposed_by
- AND nrs_bo_private.ce_manager_current(g.workspace_id,g.proposed_by) AND nrs_bo_private.ce_admin_current(g.reviewed_by)
+ AND nrs_bo_private.ce_manager_current(g.workspace_id,g.proposed_by) AND nrs_bo_private.ce_admin_current(g.reviewed_by) AND NOT nrs_bo_private.ce_manager_current(g.workspace_id,g.reviewed_by)
 $$;
 CREATE FUNCTION nrs_bo_private.ce_command(p_workspace uuid,p_action text,p_payload jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE u uuid:=auth.uid();g public.nrs_ce_gates%ROWTYPE;f public.nrs_ce_workforce%ROWTYPE;k text;subject uuid;note text;days int;slots int;event_kind text;v_gate text;
 BEGIN
  IF u IS NULL OR p_workspace IS NULL OR jsonb_typeof(p_payload) IS DISTINCT FROM 'object' OR octet_length(p_payload::text)>3000 THEN RAISE EXCEPTION 'authorized workspace command required'; END IF;
  IF p_action IN ('review_gate','review_workforce') THEN
-  IF NOT public.nrs_is_admin() THEN RAISE EXCEPTION 'independent platform reviewer required'; END IF;
+  IF NOT public.nrs_is_admin() OR nrs_bo_private.ce_manager_current(p_workspace,u) THEN RAISE EXCEPTION 'independent platform reviewer required'; END IF;
  ELSE PERFORM public.nrs_require_manager(p_workspace);END IF;
  PERFORM 1 FROM public.nrs_workspaces WHERE id=p_workspace FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'workspace unavailable';END IF;
@@ -197,7 +197,7 @@ BEGIN
  SELECT coalesce(enabled AND allowed_workspace=w AND qualification_expires>now() AND model_id IS NOT NULL AND reservation_cents>0,false) INTO model_ready FROM nrs_bo_private.runtime_policy WHERE id=1;
  SELECT coalesce(sum(greatest(0,least(p.model_cap_cents,p.net_cents-p.other_reserve_cents)
  -coalesce((SELECT sum(j.charged_cents+CASE WHEN j.state IN ('dispatched','uncertain') THEN greatest(0,j.reserved_cents-j.charged_cents) ELSE 0 END) FROM public.nrs_bo_frontier_jobs j WHERE j.period_id=p.id),0))),0)
- INTO model_budget FROM public.nrs_bo_periods p WHERE p.workspace_id=w AND p.verified_live AND p.funding_state='funded' AND NOT p.frozen AND p.observed_at>=now()-interval '5 minutes' AND p.starts_on<=current_date AND p.ends_on>current_date;
+ INTO model_budget FROM public.nrs_bo_periods p WHERE p.workspace_id=w AND p.verified_live AND p.funding_state='funded' AND NOT p.frozen AND NOT p.disputed AND p.refund_cents=0 AND p.observed_at>=now()-interval '5 minutes' AND p.starts_on<=current_date AND p.ends_on>current_date;
  SELECT jsonb_build_object('today_scheduled',count(*) FILTER(WHERE scheduled_date=current_date AND status IN ('scheduled','assigned','in_progress')),
  'today_unassigned',count(*) FILTER(WHERE scheduled_date=current_date AND status='scheduled' AND provider_id IS NULL),'next_7d_unassigned',count(*) FILTER(WHERE scheduled_date BETWEEN current_date AND current_date+6 AND status='scheduled' AND provider_id IS NULL),
  'completed_records_30d',count(*) FILTER(WHERE scheduled_date>=lastday AND status IN ('completed','charge_pending','paid','collected','charge_failed')),
@@ -251,11 +251,14 @@ BEGIN
    'gates',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) FROM (SELECT g.gate,g.evidence_ref,g.review_state,g.review_note,g.valid_until,nrs_bo_private.ce_gate_current(g) AS current FROM public.nrs_ce_gates g WHERE workspace_id=p_workspace ORDER BY gate)x),
    'subjects',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) FROM (SELECT 'provider'::text kind,p.id subject_id,p.name label FROM public.nrs_providers p WHERE p.workspace_id=p_workspace AND nrs_bo_private.ce_subject_current(p_workspace,'provider',p.id) UNION ALL SELECT 'reviewer',m.user_id,'Authorized workspace reviewer' FROM public.nrs_memberships m WHERE m.workspace_id=p_workspace AND m.role IN ('owner','admin') LIMIT 100)x),
    'workforce',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) FROM (SELECT f.kind,f.subject_id,f.requested_daily_slots,f.approved_daily_slots,f.state,f.valid_until,f.review_note,nrs_bo_private.ce_workforce_current(f) AS current FROM public.nrs_ce_workforce f WHERE workspace_id=p_workspace ORDER BY proposed_at DESC LIMIT 100)x),
+   'work_plan',(SELECT coalesce(jsonb_agg(to_jsonb(z)),'[]'::jsonb) FROM (
+    SELECT 'physical'::text route,v.id work_id,v.scheduled_date::text target_date,'unassigned_visit'::text task_kind,'Review provider availability and schedule; no automatic assignment'::text recommendation FROM public.nrs_visits v WHERE v.workspace_id=p_workspace AND v.status='scheduled' AND v.provider_id IS NULL AND v.scheduled_date BETWEEN current_date AND current_date+6
+    UNION ALL SELECT 'managed_operations',t.id,t.created_at::date::text,t.kind,CASE WHEN t.state='queued' THEN 'Existing internal worker queue; inspect scope and authority' WHEN t.kind='response_draft' THEN 'Human review or separately funded qualified frontier route' ELSE 'Review existing prepared result' END FROM public.nrs_bo_tasks t WHERE t.workspace_id=p_workspace AND t.state IN ('queued','review','escalated') ORDER BY target_date,work_id LIMIT 50)z),
    'history',(SELECT coalesce(jsonb_agg(to_jsonb(x) ORDER BY observed_on),'[]'::jsonb) FROM (SELECT observed_on,snapshot FROM public.nrs_ce_observations WHERE workspace_id=p_workspace ORDER BY observed_on DESC LIMIT 30)x)) INTO manager;
  END IF;
  IF public.nrs_is_admin() THEN
-  SELECT jsonb_build_object('pending_gates',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) FROM (SELECT w.name,g.workspace_id,g.gate,g.evidence_ref,g.proposed_at FROM public.nrs_ce_gates g JOIN public.nrs_workspaces w ON w.id=g.workspace_id WHERE g.review_state='pending' AND g.proposed_by<>u ORDER BY proposed_at LIMIT 100)x),
- 'pending_workforce',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) FROM (SELECT w.name,f.workspace_id,f.kind,f.subject_id,f.requested_daily_slots,f.proposal_note FROM public.nrs_ce_workforce f JOIN public.nrs_workspaces w ON w.id=f.workspace_id WHERE f.state='pending' AND f.proposed_by<>u ORDER BY proposed_at LIMIT 100)x),
+  SELECT jsonb_build_object('pending_gates',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) FROM (SELECT w.name,g.workspace_id,g.gate,g.evidence_ref,g.proposed_at FROM public.nrs_ce_gates g JOIN public.nrs_workspaces w ON w.id=g.workspace_id WHERE g.review_state='pending' AND g.proposed_by<>u AND NOT nrs_bo_private.ce_manager_current(g.workspace_id,u) ORDER BY proposed_at LIMIT 100)x),
+ 'pending_workforce',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) FROM (SELECT w.name,f.workspace_id,f.kind,f.subject_id,f.requested_daily_slots,f.proposal_note FROM public.nrs_ce_workforce f JOIN public.nrs_workspaces w ON w.id=f.workspace_id WHERE f.state='pending' AND f.proposed_by<>u AND NOT nrs_bo_private.ce_manager_current(f.workspace_id,u) ORDER BY proposed_at LIMIT 100)x),
  'markets',nrs_bo_private.ce_markets(),'last_market_observation',(SELECT max(observed_at) FROM public.nrs_ce_market_observations)) INTO admin;
  END IF;
  SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) INTO buyer FROM (SELECT r.id AS referral_id,s.brand,r.state,(a.referral_id IS NOT NULL) linked FROM public.nrs_da_referrals r JOIN public.nrs_da_claims c ON c.request_id=r.request_id JOIN public.nrs_storefronts s ON s.workspace_id=r.workspace_id LEFT JOIN public.nrs_ce_attribution a ON a.referral_id=r.id WHERE c.user_id=u AND nrs_bo_private.da_buyer_current(c.request_id,u) AND (r.state='accepted' OR (r.state='customer_closed' AND r.outcome='contacted')) AND r.consent_at>=now()-interval '30 days' ORDER BY r.consent_at DESC LIMIT 50)x;
