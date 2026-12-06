@@ -23,6 +23,15 @@ async function start(){
  let busy=false,revision=0,requestKey=null,fingerprint=null;
  const action=(label,fn,cls='btn btn-outline-dark btn-sm',refresh=true)=>h('button',{type:'button',class:cls,onclick:async()=>{if(busy)return;busy=true;status.textContent='';try{await fn();if(refresh)await render()}catch(e){status.textContent=e?.message||'Request not completed. Check access and inputs.'}finally{busy=false}}},label);
  const command=(id,a,payload)=>db.rpc('nrs_ep_command',{p_workspace:id,p_action:a,p_payload:payload});
+ const {turnoverScenario}=await import('./demand-allocation.mjs');
+ function turnoverPlanner(){
+  const fields=[['window_minutes','Checkout to check-in window (minutes)',300],['clean_minutes','Cleaning (minutes)',120],['laundry_minutes','Laundry (minutes)',60],['replenish_minutes','Inspection and restock (minutes)',30],['travel_minutes','Travel (minutes)',30],['buffer_minutes','Contingency (minutes)',30],['workers','Workers',1],['hourly_cents','Labor per worker-hour (cents)',2500],['other_cents','Other direct costs (cents)',2500],['price_cents','Proposed turnover price (cents)',19900]];
+  const controls=fields.map(([key,label,v])=>[key,label,input({type:'number',step:1,min:0},String(v))]),output=p('');
+  function calculate(){try{const r=turnoverScenario(Object.fromEntries(controls.map(([k,,el])=>[k,Number(el.value)])));output.textContent=(r.fits_window?'Fits assumed window. ':'Exceeds assumed window. ')+r.elapsed_minutes+' minutes planned · '+r.remaining_minutes+' minutes remaining · direct cost '+USD(r.direct_cost_cents)+' · contribution '+USD(r.planned_contribution_cents)+'.';}catch{output.textContent='Enter valid nonnegative integer inputs.'}}
+  controls.forEach(([, ,el])=>el.addEventListener('input',calculate));calculate();
+  return h('details',{},h('summary',{},'Rental turnover capacity & cost planner'),p('Conservative sequential estimate, not a provider commitment. Time includes travel and contingency; verify actual access, laundry, staffing and guest deadline. No booking or price change occurs here.'),h('div',{class:'grid2'},...controls.map(([,label,el])=>field(label,el))),output);
+ }
+
  async function render(){
   const generation=++revision;
   try{
@@ -64,6 +73,7 @@ async function start(){
      p('Private internal observations: '+i.observed_prospect_records+' prospect records · '+i.internally_accepted_tasks+' internally accepted work items. Last scheduled observation: '+fmt(u.last_observation_at)),
      h('details',{},h('summary',{},'Model workflows and planning economics'),...((template?.workflow_manifest||[]).map(w=>p(w))),p('Assumptions only; use realistic direct costs and reserves. No earnings promise.'),
       h('div',{class:'grid2'},field('Price per service unit (USD)',price),field('Direct cost per unit (USD)',cost),field('Monthly volume assumption',volume),field('Monthly acquisition cost (USD)',cac)),projection,editable?action('Save assumptions',()=>{const v=values();scenario(v);return command(u.workspace_id,'update_economics',v)}):null),
+     u.package_id==='turnover'?turnoverPlanner():null,
      h('details',{},h('summary',{},'Readiness evidence ('+i.setup_recorded+'/'+i.setup_total+')'),...items),
      u.review_state==='review_requested'?action('Withdraw review request',()=>command(u.workspace_id,'withdraw_review',{})):u.review_state==='setup'?h('details',{},h('summary',{},'Request independent internal review'),field('Review summary',note),h('label',{class:'consent'},ok,h('span',{},'I recorded truthful evidence and request internal qualification review only.')),action('Submit review request',()=>command(u.workspace_id,'request_review',{note:note.value.trim(),consent:ok.checked}))):p('Internal review recorded. Commercial launch still requires separate qualification.'),
      u.review_note?p('Review note: '+u.review_note):null);
