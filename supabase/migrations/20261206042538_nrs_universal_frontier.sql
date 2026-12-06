@@ -31,6 +31,14 @@ CREATE TABLE nrs_bo_private.uf_routes(
 ALTER TABLE nrs_bo_private.uf_control ENABLE ROW LEVEL SECURITY;
 ALTER TABLE nrs_bo_private.uf_routes ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON nrs_bo_private.uf_control,nrs_bo_private.uf_routes FROM PUBLIC,anon,authenticated,service_role;
+-- Privileged, separately reviewed evidence of customer consent for multi-provider processing.
+CREATE TABLE nrs_bo_private.uf_period_grants(
+ period_id uuid PRIMARY KEY REFERENCES public.nrs_bo_periods(id),labs text[] NOT NULL CHECK(cardinality(labs) BETWEEN 2 AND 3 AND labs <@ ARRAY['openai','anthropic','google']::text[]),
+ consent_sha256 text NOT NULL CHECK(consent_sha256 ~ '^[a-f0-9]{64}$'),granted_at timestamptz NOT NULL DEFAULT now(),
+ expires_at timestamptz NOT NULL,revoked_at timestamptz,CHECK(expires_at>granted_at AND expires_at<=granted_at+interval '31 days')
+);
+ALTER TABLE nrs_bo_private.uf_period_grants ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON nrs_bo_private.uf_period_grants FROM PUBLIC,anon,authenticated,service_role;
 CREATE TABLE public.nrs_uf_councils(
  job_id uuid PRIMARY KEY REFERENCES public.nrs_bo_frontier_jobs(id) ON DELETE RESTRICT,workspace_id uuid NOT NULL REFERENCES public.nrs_workspaces(id),
  period_id uuid NOT NULL REFERENCES public.nrs_bo_periods(id),fence uuid NOT NULL,created_at timestamptz NOT NULL DEFAULT now(),lease_until timestamptz NOT NULL,
@@ -61,12 +69,12 @@ CREATE FUNCTION nrs_bo_private.uf_reserve(r nrs_bo_private.uf_routes) RETURNS in
  SELECT greatest(1,ceil((r.max_input_tokens*r.input_microusd_per_token+r.max_output_tokens*r.output_microusd_per_token)/10000)::int)
 $$;
 -- Best evidence score first, then bounded total token cost; distinct model labs required for the council.
-CREATE FUNCTION nrs_bo_private.uf_choose(w uuid) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
+CREATE FUNCTION nrs_bo_private.uf_choose(w uuid,p_period uuid DEFAULT NULL) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
  SELECT jsonb_build_object('primary',a.id,'critic',b.id,'primary_model',a.model,'critic_model',b.model,'primary_reserve',nrs_bo_private.uf_reserve(a),'critic_reserve',nrs_bo_private.uf_reserve(b),'quality_floor_bps',least(a.quality_bps,b.quality_bps))
  FROM nrs_bo_private.uf_routes a JOIN nrs_bo_private.uf_routes b ON b.workspace_id=a.workspace_id AND b.lab<>a.lab AND b.model<>a.model
  JOIN public.nrs_uf_catalog ca ON ca.model=a.model AND ca.provider=a.provider AND ca.lab=a.lab
  JOIN public.nrs_uf_catalog cb ON cb.model=b.model AND cb.provider=b.provider AND cb.lab=b.lab
- WHERE a.workspace_id=w AND a.role='draft' AND b.role='critic' AND a.revoked_at IS NULL AND b.revoked_at IS NULL AND a.qualified_until>now() AND b.qualified_until>now()
+ WHERE a.workspace_id=w AND (p_period IS NULL OR EXISTS(SELECT 1 FROM nrs_bo_private.uf_period_grants g WHERE g.period_id=p_period AND g.revoked_at IS NULL AND g.expires_at>now() AND a.lab=ANY(g.labs) AND b.lab=ANY(g.labs))) AND a.role='draft' AND b.role='critic' AND a.revoked_at IS NULL AND b.revoked_at IS NULL AND a.qualified_until>now() AND b.qualified_until>now()
  ORDER BY least(a.quality_bps,b.quality_bps) DESC,nrs_bo_private.uf_reserve(a)+nrs_bo_private.uf_reserve(b),a.id,b.id LIMIT 1
 $$;
 CREATE FUNCTION nrs_bo_private.uf_current(j public.nrs_bo_frontier_jobs,u public.nrs_uf_councils) RETURNS bool LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$
@@ -88,6 +96,7 @@ CREATE FUNCTION nrs_bo_private.uf_current(j public.nrs_bo_frontier_jobs,u public
  AND u.input_hash=encode(sha256(convert_to(t.input::text,'UTF8')),'hex')
  AND EXISTS(SELECT 1 FROM public.nrs_memberships m WHERE m.workspace_id=w.id AND m.user_id=j.created_by AND m.role IN ('owner','admin'))
  AND a.revoked_at IS NULL AND b.revoked_at IS NULL AND a.qualified_until>now() AND b.qualified_until>now()
+ AND EXISTS(SELECT 1 FROM nrs_bo_private.uf_period_grants g WHERE g.period_id=p.id AND g.revoked_at IS NULL AND g.expires_at>now() AND a.lab=ANY(g.labs) AND b.lab=ANY(g.labs))
  AND u.lease_until>now() AND j.state='dispatched' AND j.fence=u.fence
  AND (SELECT coalesce(sum(CASE WHEN x.state IN ('dispatched','uncertain') THEN greatest(x.reserved_cents,x.charged_cents) ELSE x.charged_cents END),0) FROM public.nrs_bo_frontier_jobs x WHERE x.period_id=p.id)<=least(p.model_cap_cents,greatest(0,p.net_cents-p.other_reserve_cents))
  ),false)
@@ -108,7 +117,7 @@ BEGIN
  SELECT * INTO t FROM public.nrs_bo_tasks WHERE id=j.task_id AND contract_id=c.id AND workspace_id=w;
  IF NOT FOUND OR NOT nrs_bo_private.contract_current(c) OR t.state<>'escalated' OR t.kind<>'response_draft' OR t.evidence_mode<>'model_not_qualified' OR NOT t.kind=ANY(c.scope) OR NOT EXISTS(SELECT 1 FROM public.nrs_memberships m WHERE m.workspace_id=w AND m.user_id=j.created_by AND m.role IN ('owner','admin')) THEN RETURN jsonb_build_object('ok',false,'reason','scope or manager no longer authorized');END IF;
  IF octet_length(t.input->>'brief') NOT BETWEEN 10 AND 1200 OR t.input->>'brief' ~* '(https?://|[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,}|sk_(live|test)_|whsec_|sb_secret_|password[[:space:]]*:|api key[[:space:]]*:)' THEN RETURN jsonb_build_object('ok',false,'reason','non-sensitive bounded brief required');END IF;
- choice:=nrs_bo_private.uf_choose(w);IF choice IS NULL THEN RETURN jsonb_build_object('ok',false,'reason','no two independently qualified frontier routes');END IF;
+ choice:=nrs_bo_private.uf_choose(w,p_period);IF choice IS NULL THEN RETURN jsonb_build_object('ok',false,'reason','no two independently qualified frontier routes');END IF;
  reservation:=(choice->>'primary_reserve')::int+(choice->>'critic_reserve')::int;
  cap:=least(p.model_cap_cents,greatest(0,p.net_cents-p.other_reserve_cents));
  SELECT coalesce(sum(CASE WHEN state IN ('dispatched','uncertain') THEN greatest(reserved_cents,charged_cents) ELSE charged_cents END),0) INTO used FROM public.nrs_bo_frontier_jobs WHERE period_id=p.id;
@@ -195,20 +204,20 @@ DECLARE x record;n int:=0;BEGIN
  END LOOP;RETURN jsonb_build_object('settled',n,'model_calls',0,'spend_cents',0);
 END $$;
 CREATE FUNCTION nrs_bo_private.uf_candidates(p_limit int) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
- SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) FROM (SELECT j.id job_id,j.period_id FROM public.nrs_bo_frontier_jobs j JOIN public.nrs_bo_periods p ON p.id=j.period_id JOIN public.nrs_workspaces w ON w.id=j.workspace_id WHERE j.state='queued' AND NOT w.paused AND NOT p.frozen AND EXISTS(SELECT 1 FROM nrs_bo_private.uf_control WHERE id=1 AND enabled AND budget_verified_until>now()) AND NOT EXISTS(SELECT 1 FROM nrs_bo_private.runtime_policy WHERE id=1 AND enabled) AND nrs_bo_private.uf_choose(w.id) IS NOT NULL ORDER BY j.created_at,j.id LIMIT greatest(1,least(coalesce(p_limit,1),3)))x
+ SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]'::jsonb) FROM (SELECT j.id job_id,j.period_id FROM public.nrs_bo_frontier_jobs j JOIN public.nrs_bo_periods p ON p.id=j.period_id JOIN public.nrs_workspaces w ON w.id=j.workspace_id WHERE j.state='queued' AND NOT w.paused AND NOT p.frozen AND EXISTS(SELECT 1 FROM nrs_bo_private.uf_control WHERE id=1 AND enabled AND budget_verified_until>now()) AND NOT EXISTS(SELECT 1 FROM nrs_bo_private.runtime_policy WHERE id=1 AND enabled) AND nrs_bo_private.uf_choose(w.id,p.id) IS NOT NULL ORDER BY j.created_at,j.id LIMIT greatest(1,least(coalesce(p_limit,1),3)))x
 $$;
 CREATE FUNCTION nrs_bo_private.uf_snapshot(w uuid DEFAULT NULL) RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE u uuid:=auth.uid();v jsonb:=NULL;ws jsonb;BEGIN
  IF u IS NULL THEN RAISE EXCEPTION 'sign in required';END IF;
  SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]') INTO ws FROM (SELECT w.id,w.name FROM public.nrs_workspaces w JOIN public.nrs_memberships m ON m.workspace_id=w.id WHERE m.user_id=u AND m.role IN ('owner','admin') ORDER BY w.name LIMIT 100)x;
  IF w IS NOT NULL THEN PERFORM public.nrs_require_manager(w);
-  SELECT jsonb_build_object('qualified_routes',(SELECT count(*) FROM nrs_bo_private.uf_routes WHERE workspace_id=w AND revoked_at IS NULL AND qualified_until>now()),'route_plan',nrs_bo_private.uf_choose(w),'gateway_enabled',(SELECT enabled AND budget_verified_until>now() FROM nrs_bo_private.uf_control WHERE id=1),'legacy_enabled',(SELECT enabled FROM nrs_bo_private.runtime_policy WHERE id=1),
+  SELECT jsonb_build_object('qualified_routes',(SELECT count(*) FROM nrs_bo_private.uf_routes WHERE workspace_id=w AND revoked_at IS NULL AND qualified_until>now()),'route_plan',nrs_bo_private.uf_choose(w),'authorized_periods',(SELECT count(*) FROM nrs_bo_private.uf_period_grants g JOIN public.nrs_bo_periods p ON p.id=g.period_id WHERE p.workspace_id=w AND g.revoked_at IS NULL AND g.expires_at>now()),'gateway_enabled',(SELECT enabled AND budget_verified_until>now() FROM nrs_bo_private.uf_control WHERE id=1),'legacy_enabled',(SELECT enabled FROM nrs_bo_private.runtime_policy WHERE id=1),
    'current_funded_headroom_cents',(SELECT coalesce(sum(greatest(0,least(p.model_cap_cents,greatest(0,p.net_cents-p.other_reserve_cents))-(SELECT coalesce(sum(CASE WHEN j.state IN ('dispatched','uncertain') THEN greatest(j.reserved_cents,j.charged_cents) ELSE j.charged_cents END),0) FROM public.nrs_bo_frontier_jobs j WHERE j.period_id=p.id))),0) FROM public.nrs_bo_periods p WHERE p.workspace_id=w AND p.verified_live AND p.funding_state='funded' AND NOT p.frozen AND NOT p.disputed AND p.refund_cents=0 AND p.observed_at>=now()-interval '5 minutes' AND current_date>=p.starts_on AND current_date<p.ends_on),
    'queued_jobs',(SELECT count(*) FROM public.nrs_bo_frontier_jobs WHERE workspace_id=w AND state='queued'),'council_runs',(SELECT count(*) FROM public.nrs_uf_councils WHERE workspace_id=w),'review_ready',(SELECT count(*) FROM public.nrs_uf_councils c JOIN public.nrs_uf_settlements s ON s.job_id=c.job_id WHERE c.workspace_id=w AND s.state='review'),'uncertain',(SELECT count(*) FROM public.nrs_uf_councils c JOIN public.nrs_uf_settlements s ON s.job_id=c.job_id WHERE c.workspace_id=w AND s.state='uncertain'),'recorded_council_cost_cents',(SELECT coalesce(sum(j.charged_cents),0) FROM public.nrs_bo_frontier_jobs j JOIN public.nrs_uf_councils c ON c.job_id=j.id WHERE j.workspace_id=w),'latest',(SELECT coalesce(jsonb_agg(to_jsonb(x)),'[]') FROM (SELECT c.job_id,c.created_at,c.lease_until,j.state,j.reserved_cents,j.charged_cents,s.reason FROM public.nrs_uf_councils c JOIN public.nrs_bo_frontier_jobs j ON j.id=c.job_id LEFT JOIN public.nrs_uf_settlements s ON s.job_id=c.job_id WHERE c.workspace_id=w ORDER BY c.created_at DESC LIMIT 20)x),'profit_verified',false) INTO v;
  END IF;
  RETURN jsonb_build_object('workspaces',ws,'detail',v,'catalog',(SELECT jsonb_agg(to_jsonb(c) ORDER BY lab) FROM public.nrs_uf_catalog c),'scope','text_only_review_draft_pilot','commercial_release',false);
 END $$;
-REVOKE ALL ON FUNCTION nrs_bo_private.uf_reserve(nrs_bo_private.uf_routes),nrs_bo_private.uf_choose(uuid),nrs_bo_private.uf_current(public.nrs_bo_frontier_jobs,public.nrs_uf_councils),nrs_bo_private.uf_claim(uuid,uuid),nrs_bo_private.uf_start(uuid,uuid,int,bool),nrs_bo_private.uf_record(uuid,uuid,int,text,int,jsonb),nrs_bo_private.uf_settle(uuid,uuid,bool),nrs_bo_private.uf_ledger_guard(),nrs_bo_private.uf_watchdog(),nrs_bo_private.uf_candidates(int),nrs_bo_private.uf_snapshot(uuid) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION nrs_bo_private.uf_reserve(nrs_bo_private.uf_routes),nrs_bo_private.uf_choose(uuid,uuid),nrs_bo_private.uf_current(public.nrs_bo_frontier_jobs,public.nrs_uf_councils),nrs_bo_private.uf_claim(uuid,uuid),nrs_bo_private.uf_start(uuid,uuid,int,bool),nrs_bo_private.uf_record(uuid,uuid,int,text,int,jsonb),nrs_bo_private.uf_settle(uuid,uuid,bool),nrs_bo_private.uf_ledger_guard(),nrs_bo_private.uf_watchdog(),nrs_bo_private.uf_candidates(int),nrs_bo_private.uf_snapshot(uuid) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION nrs_bo_private.uf_claim(uuid,uuid),nrs_bo_private.uf_start(uuid,uuid,int,bool),nrs_bo_private.uf_record(uuid,uuid,int,text,int,jsonb),nrs_bo_private.uf_settle(uuid,uuid,bool),nrs_bo_private.uf_candidates(int) TO service_role;
 GRANT EXECUTE ON FUNCTION nrs_bo_private.uf_snapshot(uuid) TO authenticated;
 CREATE FUNCTION public.nrs_uf_claim(p_job uuid,p_period uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.uf_claim(p_job,p_period) $$;
