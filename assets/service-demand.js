@@ -20,6 +20,10 @@
    const result=await window.NRS.db.rpc('nrs_submit_service_demand',payload);
    if(result!==true)throw Error('Request not confirmed');
    finished=true;status.className='form-status good';status.textContent='Request received. This is not a booking or a charge. Our team will review coverage and contact you if we can help. No response time or availability is guaranteed.';
+   const receipt=document.createElement('p');receipt.textContent='Keep this private request receipt code: '+key;
+   const link=document.createElement('a');link.href='client/demand/';link.textContent='Open your demand & referral workspace';
+   const hint=document.createElement('p');hint.textContent='Use the same confirmed email to link your request. If this was a repeated request, the original receipt may be required. Customer choice is separate; no personal details are shared with businesses here.';
+   status.append(receipt,link,hint);
    button.textContent='Request received';key=null;fingerprint=null;form.reset();
   }catch(err){
    status.className='form-status error';status.textContent=err?.code==='54000'?'The request limit was reached. Please contact support.':err?.status===0?'Connection interrupted. Retry this same request.':'We could not confirm the request. Check the fields or try again.';
