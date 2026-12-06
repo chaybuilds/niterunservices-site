@@ -137,6 +137,7 @@ BEGIN
  SELECT * INTO x FROM public.nrs_ep_units WHERE workspace_id=p_workspace FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'provisioned enterprise unavailable'; END IF;
  note:=btrim(coalesce(p_payload->>'note',''));
+ IF note ~* '(sk_(live|test)_[a-z0-9_-]+|whsec_[a-z0-9_-]+|sb_secret_[a-z0-9_-]+|[a-z0-9._%+-]+@[a-z0-9.-]+[.][a-z]{2,})' THEN RAISE EXCEPTION 'use non-sensitive evidence references, not credentials or personal contact data'; END IF;
  IF p_action='record_setup' THEN
   IF x.review_state='review_requested' OR char_length(note) NOT BETWEEN 8 AND 500 THEN RAISE EXCEPTION 'withdraw pending review or provide evidence note'; END IF;
   UPDATE public.nrs_ep_setup SET evidence_note=note,recorded_by=u,recorded_at=now() WHERE workspace_id=p_workspace AND item_key=p_payload->>'item_key';
@@ -193,8 +194,12 @@ DECLARE u uuid:=auth.uid();v jsonb;
 BEGIN
  IF u IS NULL THEN RAISE EXCEPTION 'sign in required' USING ERRCODE='42501';END IF;
  SELECT coalesce(jsonb_agg(to_jsonb(r) ORDER BY r.created_at DESC),'[]'::jsonb) INTO v FROM (
- SELECT w.id AS workspace_id,w.name,m.role,w.paused,w.created_at,x.package_id,x.package_version,x.city,x.state,x.review_state,x.review_note,
- x.planned_price_cents,x.planned_cost_cents,x.planned_volume,x.planned_acquisition_cents,
+ SELECT w.id AS workspace_id,w.name,m.role,w.paused,w.created_at,x.package_id,x.package_version,x.city,x.state,x.review_state,
+ CASE WHEN m.role IN ('owner','admin') THEN x.review_note END AS review_note,
+ CASE WHEN m.role IN ('owner','admin') THEN x.planned_price_cents END AS planned_price_cents,
+ CASE WHEN m.role IN ('owner','admin') THEN x.planned_cost_cents END AS planned_cost_cents,
+ CASE WHEN m.role IN ('owner','admin') THEN x.planned_volume END AS planned_volume,
+ CASE WHEN m.role IN ('owner','admin') THEN x.planned_acquisition_cents END AS planned_acquisition_cents,
  CASE WHEN x.workspace_id IS NOT NULL AND m.role IN ('owner','admin') THEN nrs_bo_private.ep_observe(w.id) END AS intelligence,
  CASE WHEN x.workspace_id IS NOT NULL AND m.role IN ('owner','admin') THEN (SELECT jsonb_agg(to_jsonb(i) ORDER BY i.sort) FROM public.nrs_ep_setup i WHERE i.workspace_id=w.id) END AS setup,
  CASE WHEN x.workspace_id IS NOT NULL AND m.role IN ('owner','admin') THEN (SELECT max(o.observed_at) FROM public.nrs_ep_observations o WHERE o.workspace_id=w.id) END AS last_observation_at
