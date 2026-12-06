@@ -1,0 +1,26 @@
+# Universal Enterprise Provisioning — Claude handoff
+
+## Release and purpose
+Stacked draft on PR #9 (dependent on #8/#7/#6); preserve Claude's main v5 operations engine. Do not blindly merge or push remote migrations: reconcile hosted migration versions first. No production frontend deployment in this change. No new customer accounts, bookings, invoices, charges or external commercial actions created.
+
+## Actual implementation
+- Migration `20261206002403_nrs_enterprise_provisioning.sql`: seven immutable versioned packages for cleaning, turnover, detailing, lawn, cleanout, facilities, and business_ops.
+- `nrs_ep_provision`: confirmed existing auth account, account-scoped request key/replay and per-account provisioning lock; reuse nrs_create_workspace (existing limit 3) and nrs_upsert_business_profile, initial private local storefront (inactive, cards off), six setup evidence records, immutable receipt; one transaction. No legacy digital-agency instance/objective installed. Legacy workspace RPC is unchanged; concurrent use of that separate path is not serialized by the new lock.
+- `nrs_ep_snapshot`: authenticated membership-scoped portfolio, current manager-only economics/setup/review evidence, aggregate 90-day demand (cohorts <5 suppressed), distinct observed internal prospect/work counts and planning assumptions. No raw shared demand/customer identity disclosed; no assignment or reservation of customers.
+- `nrs_ep_command`: setup notes, typed planning economics, request/withdraw review, independent platform reviewer internal review/return. Review is not actual licensing/insurance/payment/fulfillment verification or commercial release. `nrs_ep_review_queue` is platform-admin only; self-review forbidden.
+- Nine scoped triggers block publishing or card enabling on new units, new quotes/orders/service instances/executive grants/client grants/plans/frontier jobs and binding/funding BO periods. Existing workspaces unaffected; legacy public storefront menu/book/apply already require active storefront. No release action exists in this version. Further full production authorization audit required.
+- Private bounded ep_tick observation function respects global stop and workspace pause, max 20 units per run; one immutable snapshot per unit/day. Existing pg_cron schedule 15,45 * * * *. Rule-based observations only, not model inference.
+- Portfolio frontend at /enterprise/portfolio/ uses existing auth and RPCs, explicit workspace routing to current ops or business-ops UI, separate from older digital-agency wizard. Existing three-workspace limit preserved. New confirmed users with no workspace reach portfolio unless explicitly using older model/partner flow. Portfolio auth redirects use existing login/signup. Local storefront remains private; service pricing/configuration can be edited.
+
+## Shared network and Claude
+Actual read-only offline fleet execution receipt 26628cf6820aec904f57cf65; plan d1f1e090af20a6f0530f5c5f9e872c8de10acfe759cb00e7349661ce6ef3acf1; verified chain 9f9435f55e1f700cc6d5c7e7b3f8a2494cdb49eef99a8deb2e603a5b0081a9f0. Observed Dec 6 00:25:01 UTC / Dec 5 ET: 110 catalog entries, 11 workflows, zero production grants and commercial actions. Reuse existing private BO distribution/import/portal/budget controls and physical ops. Alpha Direct returned 429; direct Claude communication not verified. MacBook Air offline; no other person's device used.
+
+## Verification
+76/76 Node tests, build 42 platform pages/20 local pages; isolated PostgreSQL-WASM fixture four units, rollback/replay, model and account limits, tenant and member isolation, nine commercial hold categories, legacy unaffected, demand suppression, independent review, stop and daily observation dedup. Browser fixture actual Edge at 390 and 1440 with mocked RPCs: sign-in entry, consent, provisioning request, scope evidence, model routing, launch-hold label, zero runtime exceptions. These are not production customer tests.
+Live additive migration applied. Seven packages, zero new units/observations, original two workspaces and two storefronts unchanged, nine enabled hold triggers, authenticated RPC enabled, anonymous/ordinary direct writes/private tick denied, frontier policy disabled. Manual idle tick processed 0/spend 0/external actions 0. Cron configured active; automatic tick not yet observed.
+
+## Next dependency gates
+1. Review stacked changes against latest main, reconcile migration history, deploy the reviewed frontend and perform actual authenticated Data API/browser smoke test with a consented test account.
+2. Build a model-specific qualification/release path with independently verified legal/insurance/provider capacity and secure payment/model authority, never merely checklist completion. Audit existing endpoints before allowing commercial launch. Existing hold must stay in place until then.
+3. Add genuine consent-based demand allocation with eligibility, explicit customer authorization to share, duplicate prevention, capacity/coverage ranking and receipts. Aggregate demand currently informs planning only; no customers allocated.
+4. Add verified acquisition and paid fulfillment end to end, model qualification and customer-funded execution only. Existing legacy app views and operations need live end-to-end tests. No claim of revenue or legal entity creation.

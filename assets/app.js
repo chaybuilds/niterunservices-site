@@ -79,11 +79,17 @@
    if(mem.length){
     const wss=await db.select('nrs_workspaces','id=in.('+mem.map(m=>m.workspace_id).join(',')+')&select=*&order=created_at.asc');
     S.workspaces=wss.map(w=>({...w,role:(mem.find(m=>m.workspace_id===w.id)||{}).role}));
-    S.ws=S.workspaces.find(w=>w.id===save('nrs_ws'))||S.workspaces[0];
+    const requested=new URLSearchParams(location.search).get('workspace');
+    if(requested&&!S.workspaces.some(w=>w.id===requested)){location.replace(BASE+'enterprise/portfolio/');return}
+    S.ws=S.workspaces.find(w=>w.id===requested)||S.workspaces.find(w=>w.id===save('nrs_ws'))||S.workspaces[0];
+    const portfolio=await db.rpc('nrs_ep_snapshot',{}).catch(()=>null);S.ep=portfolio?.workspaces?.find(w=>w.workspace_id===S.ws.id&&w.package_id)||null;
+    if(S.ep&&!['owner','admin'].includes(S.ws.role)){location.replace(BASE+'enterprise/portfolio/');return}
+    store('nrs_ws',S.ws.id);
     await load();
    }
-   if(!S.ws||!S.inst.length||!S.obj.length||!S.profile){
+   if(!S.ep&&(!S.ws||!S.inst.length||!S.obj.length||!S.profile)){
     if(new URLSearchParams(location.search).get('apply')==='partner'&&!S.ws)return partnerOnly();
+    if(!S.ws&&!new URLSearchParams(location.search).get('type')&&new URLSearchParams(location.search).get('legacy')!=='1'){location.replace(BASE+'enterprise/portfolio/');return}
     return launch();
    }
    window.addEventListener('hashchange',render);render();
@@ -429,7 +435,7 @@
   const pb=h('button',{class:S.ws.paused?'btn btn-primary':'btn btn-danger'},S.ws.paused?'Resume business':'Emergency stop: pause business');
   pb.onclick=()=>{if(!pb.dataset.armed){pb.dataset.armed='1';const t=pb.textContent;pb.textContent='Click again to confirm';setTimeout(()=>{delete pb.dataset.armed;pb.textContent=t},5000);return}
    guard('pause',async()=>{const was=S.ws.paused;await db.rpc('nrs_set_workspace_paused',{p_workspace:S.ws.id,p_paused:!was,p_reason:was?'Resumed by owner':'Emergency stop by owner'});await refresh();toast(was?'Resumed.':'Paused. Queued work cancelled.','good')})};
-  const sel=S.workspaces.length>1?field('Switch business',h('select',{onchange:e=>{store('nrs_ws',e.target.value);location.reload()}},...S.workspaces.map(w=>h('option',{value:w.id,selected:w.id===S.ws.id},w.name)))):null;
+  const sel=S.workspaces.length>1?field('Switch business',h('select',{onchange:e=>{store('nrs_ws',e.target.value);location.href=BASE+'app/?workspace='+encodeURIComponent(e.target.value)}},...S.workspaces.map(w=>h('option',{value:w.id,selected:w.id===S.ws.id},w.name)))):null;
   return [head('Settings'),card('Business',h('p',{},h('b',{},brand()),' · your role: ',S.ws.role||''),sel,h('p',{class:'muted'},'Pausing cancels queued work immediately; running work stops at its next checkpoint.'),S.ws.role==='owner'?pb:null),
    card('Account',h('p',{},'Signed in as ',h('b',{},S.user.email||'')),h('div',{class:'row'},pw,h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>guard('pw',async()=>{if(pw.value.length<10)throw new Error('Use at least 10 characters.');await auth.updatePassword(pw.value);pw.value='';toast('Password updated.','good')})},'Change password')),
     h('p',{},h('button',{class:'btn btn-outline-dark btn-sm',onclick:async()=>{await auth.signOut();location.replace(BASE+'login/')}},'Log out')),S.admin?h('p',{},h('a',{href:BASE+'admin/'},'Open the platform control center →')):null)]}
@@ -666,14 +672,14 @@
      h('div',{class:'row'},h('label',{class:'consent'},rc,h('span',{},'Can be recurring')),h('label',{class:'consent'},ac,h('span',{},'Offered')),
       manager()?h('button',{class:'btn btn-outline-dark btn-sm',onclick:()=>guard('sv'+(x.id||'new'),async()=>{await db.rpc('nrs_ops_save_service',{p_workspace:S.ws.id,p_id:x.id||null,p_name:f.name,p_description:f.desc,
        p_s:Math.round(f.s*100),p_m:Math.round(f.m*100),p_l:Math.round(f.l*100),p_xl:Math.round(f.xl*100),p_recurring:f.rec,p_active:f.act,p_sort:x.sort||D.sv.length+1});toast('Saved.','good');render()})},x.id?'Save':'Add service'):null))};
-   body=[card('Storefront',h('p',{},'Live at ',h('a',{href:storeUrl,target:'_blank',rel:'noopener'},storeUrl),' · card payments: ',h('b',{},s.card_payments?'on':'off (customers are confirmed and paid manually until the platform turns cards on)')),
+   body=[card('Storefront',S.ep?h('p',{class:'muted'},'Private storefront configuration. Publishing and card payments are disabled until separate commercial qualification.'):h('p',{},'Live at ',h('a',{href:storeUrl,target:'_blank',rel:'noopener'},storeUrl),' · card payments: ',h('b',{},s.card_payments?'on':'off (customers are confirmed and paid manually until the platform turns cards on)')),
      h('div',{class:'grid2'},field('Company name',i('brand',{maxlength:80})),field('Tagline',i('tagline',{maxlength:160}))),h('div',{class:'grid2'},field('Phone',i('phone',{maxlength:30})),field('Email',i('email',{type:'email',maxlength:180}))),
      field('ZIP codes you serve (comma separated, blank = any)',i('zips',{maxlength:400})),
      h('div',{class:'grid3'},field('Weekly discount %',i('dw',{type:'number',min:0,max:50})),field('Every-2-weeks discount %',i('db',{type:'number',min:0,max:50})),field('Every-4-weeks discount %',i('dm',{type:'number',min:0,max:50}))),
      field('Provider pay (% of visit price)',i('pay',{type:'number',min:10,max:90}),'What a provider earns per completed visit. Shown to them before they accept.'),
      h('label',{class:'consent'},act,h('span',{},'Taking bookings')),
      manager()?h('button',{class:'btn btn-primary btn-sm',onclick:()=>guard('ss',async()=>{await db.rpc('nrs_ops_save_storefront',{p_workspace:S.ws.id,p_brand:v.brand,p_tagline:v.tagline,p_phone:v.phone,p_email:v.email,
-      p_zips:String(v.zips).split(/[\s,]+/).filter(Boolean),p_dw:v.dw,p_db:v.db,p_dm:v.dm,p_pay_pct:v.pay,p_active:v.active});toast('Storefront saved.','good');render()})},'Save storefront'):null),
+      p_zips:String(v.zips).split(/[\s,]+/).filter(Boolean),p_dw:v.dw,p_db:v.db,p_dm:v.dm,p_pay_pct:v.pay,p_active:S.ep?false:v.active});toast('Storefront saved.','good');render()})},'Save storefront'):null),
     card('Services and prices',h('div',{class:'stack'},...D.sv.map(svcRow),svcRow({})))]}
   const weekRev=D.vi.filter(v=>v.scheduled_date>=D.today&&v.scheduled_date<=new Date(Date.now()+7*864e5).toISOString().slice(0,10)&&['scheduled','assigned'].includes(v.status));
   return [head(D.sf.brand,(T.name||'')+' · '+D.sf.city+', '+D.sf.state),...banner(),h('div',{'data-newlink':''},flash()),
@@ -689,15 +695,18 @@
   support:()=>[head('Support'),card(null,h('p',{},'Email ',h('a',{href:'mailto:chayson@niterun.com?subject=NiteRun%20Services%20support'},'chayson@niterun.com'),'. Include your business name, never your password.'))]};
  async function render(){
   const [view,arg]=(location.hash.slice(1)||'overview').split('/');
-  const key=view==='report'||view==='activity'||VIEWS[view]?view:'overview';
+  const unitView=S.ep?(S.ep.package_id==='business_ops'?'business-ops':'ops'):null;
+  const allowed=S.ep?[unitView,'settings','support']:null;
+  const key=allowed&&!allowed.includes(view)?unitView:(view==='report'||view==='activity'||VIEWS[view]?view:'overview');
   document.querySelectorAll('.ops-photos').forEach(x=>x.remove());
   const pend=S.aps.filter(a=>a.status==='pending').length,openP=S.props.filter(p=>p.status==='proposed').length;
   const nav=h('nav',{class:'side','aria-label':'Workspace'},h('div',{class:'side-ws'},h('small',{},'YOUR BUSINESS'),h('strong',{},brand())),
-   ...NAV.map(([k,t])=>h('a',{href:'#'+k,class:(k===key||(key==='report'&&k==='orders'))?'on':'','aria-current':k===key?'page':null},t,
+   h('a',{href:BASE+'enterprise/portfolio/'},'Enterprise portfolio'),
+   ...NAV.filter(([k])=>!allowed||allowed.includes(k)).map(([k,t])=>h('a',{href:'#'+k,class:(k===key||(key==='report'&&k==='orders'))?'on':'','aria-current':k===key?'page':null},t,
     k==='pipeline'&&pend?h('span',{class:'count'},String(pend)):null,k==='intelligence'&&openP?h('span',{class:'count'},String(openP)):null)));
   const main=h('div',{class:'app-main'},h('p',{class:'muted'},'Loading…'));
   root.replaceChildren(h('div',{class:'app-grid'},nav,main));
-  try{const c=key==='report'?await report(arg):key==='activity'?await activity(arg):key==='ops'?await opsView(arg):key==='business-ops'?await (await import('./business-operations.mjs')).businessOperationsView({workspace:S.ws,role:S.ws?.role,db,h,rerender:()=>main.isConnected?render():Promise.resolve(),guard}):VIEWS[key]();if(!main.isConnected)return;main.replaceChildren(...[].concat(c))}
+  try{const c=key==='report'?await report(arg):key==='activity'?await activity(arg):key==='ops'?await opsView(arg):key==='business-ops'?await (await import('./business-operations.mjs')).businessOperationsView({workspace:S.ws,role:S.ws?.role,db,h,rerender:()=>main.isConnected?render():Promise.resolve(),guard}):VIEWS[key]();if(!main.isConnected)return;main.replaceChildren(...(S.ep?[h('div',{class:'alert warn'},'Private enterprise setup · Commercial launch hold. ',h('a',{href:BASE+'enterprise/portfolio/'},'View readiness and portfolio'))]:[]),...[].concat(c))}
   catch(e){main.replaceChildren(empty('Could not load this section: '+errMsg(e)))}
  }
  boot();
