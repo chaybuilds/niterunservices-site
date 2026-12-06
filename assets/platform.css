@@ -267,3 +267,8 @@ fieldset.cl{border:1px solid #e6e3dc;border-radius:10px;padding:.6rem .9rem;marg
 [data-ai-intelligence] .panel,[data-ai-intelligence] .obj,[data-ai-intelligence] .field,[data-ai-intelligence] .grid2>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
 [data-ai-intelligence] input,[data-ai-intelligence] textarea,[data-ai-intelligence] select{min-width:0;max-width:100%;box-sizing:border-box}
 @media(max-width:600px){[data-ai-intelligence] .grid2{grid-template-columns:minmax(0,1fr)}}
+
+[data-evidence-delivery] .btn{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+[data-evidence-delivery] .panel,[data-evidence-delivery] .obj,[data-evidence-delivery] .field,[data-evidence-delivery] .grid2>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+[data-evidence-delivery] input,[data-evidence-delivery] select{min-width:0;max-width:100%;box-sizing:border-box}
+@media(max-width:600px){[data-evidence-delivery] .grid2{grid-template-columns:minmax(0,1fr)}}
