@@ -1,0 +1,6 @@
+import test from 'node:test';import assert from 'node:assert/strict';
+import {expectedContribution,routeEvidence} from '../assets/evidence-delivery.mjs';
+import {validateModelOutput} from '../scripts/qualify-local-evidence-model.mjs';
+test('expected commercial contribution includes assumed acquisition and downside',()=>{assert.equal(expectedContribution({fee:1500,cost:900,acquisition:50,downside:100,probability:.25}),25);assert.throws(()=>expectedContribution({fee:1500,cost:900,acquisition:50,downside:100,probability:1.1}))});
+test('routing never grants execution to held or unqualified work',()=>{assert.equal(routeEvidence({kind:'response_draft',held:true,frontierQualified:true,freshHeadroom:100,reviewerSlots:1}),'blocked');assert.equal(routeEvidence({kind:'response_draft',frontierQualified:true,freshHeadroom:0,reviewerSlots:1}),'human_review');assert.equal(routeEvidence({kind:'workload_report'}),'existing_deterministic_worker')});
+test('local model output must be exact and correctly classified',()=>{assert.equal(validateModelOutput('{"route":"human_priority"}','human_priority'),true);assert.equal(validateModelOutput('{"route":"human_priority","sent":true}','human_priority'),false);assert.equal(validateModelOutput('{"route":"routine_review"}','human_priority'),false)});
