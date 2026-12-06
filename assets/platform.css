@@ -254,3 +254,10 @@ fieldset.cl{border:1px solid #e6e3dc;border-radius:10px;padding:.6rem .9rem;marg
 .ops-grid figcaption{font-size:.8rem;color:#555}
 .ops-page input[type=file]{max-width:100%;min-width:0}.ops-page .row{flex-wrap:wrap}.ops-page .btn{white-space:normal;max-width:100%}
 .ops-page .obj-head{flex-wrap:wrap;gap:.5rem}.ops-page .auth-card{overflow-wrap:anywhere}
+
+/* Private commercial control plane: compact widths without hiding or clipping controls. */
+[data-commercial-engines] .btn{white-space:normal;max-width:100%;overflow-wrap:anywhere;text-align:center}
+[data-commercial-engines] .panel,[data-commercial-engines] .obj,[data-commercial-engines] .field,[data-commercial-engines] .grid2>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+[data-commercial-engines] input,[data-commercial-engines] textarea,[data-commercial-engines] select{min-width:0;max-width:100%;box-sizing:border-box}
+[data-commercial-engines] .row{flex-wrap:wrap}
+@media(max-width:600px){[data-commercial-engines] .grid2{grid-template-columns:minmax(0,1fr)}}
