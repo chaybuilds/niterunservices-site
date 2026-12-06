@@ -27,8 +27,8 @@ async function boot(){
  const status=h('div',{class:'form-status',role:'status','aria-live':'polite'});
  const command=(action,payload,workspace=null)=>db.rpc('nrs_da_command',{p_workspace:workspace,p_action:action,p_payload:payload});
  const button=(label,fn,cls='btn btn-outline-dark btn-sm',refresh=true)=>h('button',{type:'button',class:cls,onclick:async e=>{
-  if(busy)return;busy=true;e.currentTarget.disabled=true;status.textContent='';
-  try{await fn();if(refresh)await render()}catch{status.textContent='Request not completed. Check your authorization, consent and current availability, then refresh.'}finally{busy=false}
+  if(busy)return;const control=e.currentTarget;busy=true;control.disabled=true;status.textContent='';
+  try{await fn();if(refresh)await render()}catch{status.textContent='Request not completed. Check your authorization, consent and current availability, then refresh.'}finally{busy=false;control.disabled=false}
  }},label);
  const consent=(label)=>{const x=h('input',{type:'checkbox'});return [x,h('label',{class:'consent'},x,h('span',{},label))]};
  async function render(){
