@@ -30,8 +30,9 @@ async function json(fetcher,url,opts={},limit=2*1024*1024){
 }
 export function verifyEndpoint(c,endpoint){
  // Official endpoint metadata must confirm strict provider policy and current prices.
- if(!endpoint||endpoint.provider!==c.provider||endpoint.has_zdr!==true||endpoint.has_no_training!==true||!endpoint.tags?.includes('structured-output'))return false;
+ if(!endpoint||(endpoint.provider_name??endpoint.provider)!==c.provider||endpoint.has_zdr!==true||endpoint.has_no_training!==true||!endpoint.tags?.includes('structured-output')||endpoint.status!==0||!Number.isInteger(endpoint.context_length)||endpoint.context_length<c.input_limit+c.output_limit||!Number.isInteger(endpoint.max_completion_tokens)||endpoint.max_completion_tokens<c.output_limit||!Array.isArray(endpoint.supported_parameters)||!endpoint.supported_parameters.includes('response_format'))return false;
  const p=endpoint.pricing||{},i=Number(p.prompt)*1e6,o=Number(p.completion)*1e6;
+ if(Number(p.internal_reasoning||0)>0)return false;
  if(!Number.isFinite(i)||!Number.isFinite(o)||i<=0||o<=0||i>Number(c.input_microusd)||o>Number(c.output_microusd))return false;
  return true;
 }
@@ -86,6 +87,8 @@ export function createUniversalGateway({env=process.env,fetcher=fetch,wait=sleep
     for(let i=0;i<4;i++){try{usage=(await gateway('/generation?id='+encodeURIComponent(gen)))?.data;break}catch(e){if(e.status!==404||i===3)throw e;await wait(1000)}}
     if(usage?.id!==gen||usage.model!==c.model||usage.provider_name!==c.provider||usage.is_byok!==false||typeof usage.total_cost!=='number'||!Number.isFinite(usage.total_cost)||usage.total_cost<0||usage.total_cost>10000)throw Error('Provider receipt or cost mismatch');
     const cost=Math.ceil(usage.total_cost*100);
+    // Usage is reconciled even when the output is rejected; never use an over-bound result.
+    if(!Number.isSafeInteger(usage.tokens_prompt)||!Number.isSafeInteger(usage.tokens_completion)||usage.tokens_prompt<0||usage.tokens_completion<0||usage.tokens_prompt>c.input_limit||usage.tokens_completion>c.output_limit||Number(usage.billable_web_search_calls||0)>0)result=null;
     await rpc('nrs_uf_record',{...base,p_leg:leg,p_generation:gen,p_cost:cost,p_result:result});
     if(cost>c.reserve_cents||!result||leg===2&&result.verdict!=='agree')break;
    }
