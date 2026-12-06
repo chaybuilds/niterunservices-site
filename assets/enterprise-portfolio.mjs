@@ -90,7 +90,7 @@ async function start(){
     }),queue.length?null:p('No pending independent reviews.'));
    }
    root.replaceChildren(h('div',{class:'admin-wrap wrap'},h('div',{class:'page-head'},h('div',{},h('h1',{},'Enterprise portfolio'),p('Start a private operating unit from day one.')),action('Sign out',async()=>{await auth.signOut()},'btn btn-outline-dark btn-sm')),
-    status,h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/demand/'},'Shared demand & referral workspace'),h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/commercial/'},'Commercial operating workspace'),createPanel,panel('Your businesses',...(workspaces.length?workspaces.map(unitCard):[p('No workspaces yet. Choose a model to start.')])),reviewPanel));
+    status,h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/demand/'},'Shared demand & referral workspace'),h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/commercial/'},'Commercial operating workspace'),h('a',{class:'btn btn-outline-dark btn-sm',href:'../evidence/'},'Research, delivery and outcomes'),createPanel,panel('Your businesses',...(workspaces.length?workspaces.map(unitCard):[p('No workspaces yet. Choose a model to start.')])),reviewPanel));
   }catch(e){if(generation===revision)root.replaceChildren(panel('Portfolio unavailable',p('Check your account and deployment configuration.'),action('Retry',async()=>{}),h('a',{href:'../../app/?legacy=1'},'Existing workspace')))}
  }
  try{auth.consumeUrlSession()}catch{}
