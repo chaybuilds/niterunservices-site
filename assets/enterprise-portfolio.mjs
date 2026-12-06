@@ -69,6 +69,7 @@ async function start(){
      p('Commercial hold: no public bookings, checkout, legacy executive grants or customer model execution. Internal review does not release this hold.'),
      h('a',{class:'btn btn-outline-dark btn-sm',href:unitHref(u)},u.package_id==='business_ops'?'Open managed operations':'Configure private storefront and services'),
      h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/demand/?workspace='+encodeURIComponent(u.workspace_id)},'Demand and capacity workspace'),
+     h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/commercial/?workspace='+encodeURIComponent(u.workspace_id)},'Commercial readiness and workforce'),
      h('div',{class:'grid2'},h('div',{class:'obj'},h('strong',{},i.setup_recorded+' / '+i.setup_total),p('Owner evidence records')),h('div',{class:'obj'},h('strong',{},i.next_step),p('Recommended next step')),h('div',{class:'obj'},h('strong',{},i.demand_90d==null?'Insufficient cohort':String(i.demand_90d)),p('Open network requests, last 90 days (aggregate only)')),h('div',{class:'obj'},h('strong',{},i.qualified_90d==null?'Insufficient cohort':String(i.qualified_90d)),p('Qualified network requests; not assigned customers'))),
      p('Private internal observations: '+i.observed_prospect_records+' prospect records · '+i.internally_accepted_tasks+' internally accepted work items. Last scheduled observation: '+fmt(u.last_observation_at)),
      h('details',{},h('summary',{},'Model workflows and planning economics'),...((template?.workflow_manifest||[]).map(w=>p(w))),p('Assumptions only; use realistic direct costs and reserves. No earnings promise.'),
@@ -87,7 +88,7 @@ async function start(){
     }),queue.length?null:p('No pending independent reviews.'));
    }
    root.replaceChildren(h('div',{class:'admin-wrap wrap'},h('div',{class:'page-head'},h('div',{},h('h1',{},'Enterprise portfolio'),p('Start a private operating unit from day one.')),action('Sign out',async()=>{await auth.signOut()},'btn btn-outline-dark btn-sm')),
-    status,h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/demand/'},'Shared demand & referral workspace'),createPanel,panel('Your businesses',...(workspaces.length?workspaces.map(unitCard):[p('No workspaces yet. Choose a model to start.')])),reviewPanel));
+    status,h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/demand/'},'Shared demand & referral workspace'),h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/commercial/'},'Commercial operating workspace'),createPanel,panel('Your businesses',...(workspaces.length?workspaces.map(unitCard):[p('No workspaces yet. Choose a model to start.')])),reviewPanel));
   }catch(e){if(generation===revision)root.replaceChildren(panel('Portfolio unavailable',p('Check your account and deployment configuration.'),action('Retry',async()=>{}),h('a',{href:'../../app/?legacy=1'},'Existing workspace')))}
  }
  try{auth.consumeUrlSession()}catch{}
