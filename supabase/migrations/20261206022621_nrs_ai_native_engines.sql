@@ -16,7 +16,7 @@ CREATE TABLE public.nrs_ai_specs(
  PRIMARY KEY(package_id,package_version),FOREIGN KEY(package_id,package_version) REFERENCES public.nrs_ep_packages(id,version) ON DELETE RESTRICT
 );
 INSERT INTO public.nrs_ai_specs VALUES
-('ai_opportunity',1,'["contract_value_cents","bid_cost_cents","win_probability_bps","days_remaining","eligibility_confirmed"]'::jsonb,'Review source, eligibility, deadline and bid economics; never submit a bid automatically.'),
+('ai_opportunity',1,'["contract_value_cents","delivery_cost_cents","bid_cost_cents","win_probability_bps","days_remaining","eligibility_confirmed"]'::jsonb,'Review source, eligibility, deadline and bid economics; never submit a bid automatically.'),
 ('ai_sales',1,'["fit_score","signal_score","contract_value_cents","delivery_cost_cents","conversion_probability_bps","acquisition_cost_cents"]'::jsonb,'Use public business evidence; no contact scraping, automated outreach or inferred conversion from fit score.'),
 ('ai_bi',1,'["prior_value","current_value","sample_count","minimum_sample"]'::jsonb,'Check metric definition and comparable periods; no inferred causality or unsupported competitive claims.'),
 ('ai_recovery',1,'["quote_value_cents","delivery_cost_cents","recovery_probability_bps","followup_cost_cents","contact_authorized","open_quote"]'::jsonb,'Use consented client records and opt-out controls; no messages or debt collection.'),
@@ -96,10 +96,10 @@ BEGIN
   flag:='review';action:='Human review required';v:='{}'::jsonb;
   CASE p_package
    WHEN 'ai_opportunity' THEN
-    metric:=round((r->>'contract_value_cents')::numeric*(r->>'win_probability_bps')::numeric/10000)-(r->>'bid_cost_cents')::numeric;
-    -- Gross expected value before delivery cost, not profit; probability is an input assumption.
-    v:=jsonb_build_object('expected_contract_value_less_bid_cost_cents',metric,'days_remaining',(r->>'days_remaining')::int);
-    IF (r->>'eligibility_confirmed')::int<>1 OR (r->>'days_remaining')::int=0 THEN flag:='blocked';action:='Verify eligibility or deadline';ELSIF metric<=0 THEN flag:='low_priority';action:='Review bid economics';ELSE action:='Review bid/no-bid case including delivery cost';END IF;
+    metric:=round(((r->>'contract_value_cents')::numeric-(r->>'delivery_cost_cents')::numeric)*(r->>'win_probability_bps')::numeric/10000)-(r->>'bid_cost_cents')::numeric;
+    -- Expected contribution before unmodeled risk and overhead; probability is an input assumption.
+    v:=jsonb_build_object('expected_bid_contribution_cents',metric,'days_remaining',(r->>'days_remaining')::int);
+    IF (r->>'eligibility_confirmed')::int<>1 OR (r->>'days_remaining')::int=0 THEN flag:='blocked';action:='Verify eligibility or deadline';ELSIF metric<=0 THEN flag:='low_priority';action:='Review bid economics';ELSE action:='Review bid/no-bid case including risk and overhead';END IF;
    WHEN 'ai_sales' THEN
     metric:=round(((r->>'contract_value_cents')::numeric-(r->>'delivery_cost_cents')::numeric)*(r->>'conversion_probability_bps')::numeric/10000)-(r->>'acquisition_cost_cents')::numeric;
     score:=round(((r->>'fit_score')::numeric*60+(r->>'signal_score')::numeric*40)/100,1);
