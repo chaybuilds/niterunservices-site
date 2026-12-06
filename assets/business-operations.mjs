@@ -90,6 +90,7 @@ export async function businessOperationsView({workspace,role,db,h,rerender,guard
     t.state==='queued'?button('Cancel task','cancel'+t.id,action('cancel_task')):null)):null);
  });
  let extra=[];try{const [{intelligencePanels},{acquisitionPanel}]=await Promise.all([import('./bo-intelligence.mjs'),import('./bo-acquisition.mjs')]);const shared={workspace,db,h,rerender,guard,contracts,tasks};const [intel,acq]=await Promise.all([intelligencePanels(shared),acquisitionPanel(shared)]);extra=[...intel,acq]}catch{extra=[panel('Intelligence extensions',p('The new intelligence modules are unavailable for this session. Existing internal operations remain available.'))]}
+ try{const {networkPanel}=await import('./bo-network.mjs');extra.push(await networkPanel({workspace,db,h,rerender,guard}))}catch{extra.push(panel('Shared capability and distribution network',p('The network extension is unavailable. Existing operations remain available.')))}
  return [
  h('div',{class:'page-head'},h('div',{},h('h1',{},'Managed business operations'),p('AI-first back-office enterprise · Internal pilot'))),
  h('div',{class:'kpis'},metric(econ.active,'Active authorization records'),metric(money(econ.plannedFees),'Planned monthly fees (not revenue)'),metric(money(econ.plannedFees-econ.plannedCost),'Planned direct contribution'),metric(tasks.filter(t=>t.state==='queued').length,'Queued work (recent)'),metric(tasks.filter(t=>['review','escalated'].includes(t.state)).length,'Needs review (recent)')),
