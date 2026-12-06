@@ -39,7 +39,7 @@
      h('div',{class:'grid2'},state,note),save,status);
    };
    root.replaceChildren(h('div',{class:'admin-wrap wrap'},
-    h('div',{class:'page-head'},h('h1',{},'Growth & market density'),p('30-day request and operating records · observed '+fmt(snapshot.observed_at)),h('a',{class:'btn btn-outline-dark btn-sm',href:'../'},'Control center'),' ',h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:render},'Refresh')),
+    h('div',{class:'page-head'},h('h1',{},'Growth & market density'),p('30-day request and operating records · observed '+fmt(snapshot.observed_at)),h('a',{class:'btn btn-outline-dark btn-sm',href:'../'},'Control center'),' ',h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/demand/'},'Demand allocation'),' ',h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:render},'Refresh')),
     h('div',{class:'grid2'},stat(total('requests'),'Customer-reported requests (not bookings)'),stat(total('qualified'),'Admin-reviewed qualified requests'),stat(total('uncovered_requests'),'Requests outside recorded ZIP coverage'),stat(total('providers_with_current_docs'),'Active providers with current recorded documents')),
     panel('City × service density',p('All recent request aggregates plus active, unpaused storefronts. ZIP coverage is configured, not proven availability. Inactive QA storefronts are excluded. Paid-status records are not an independent bank reconciliation.'),
      markets.length?table(['Market','Service','Requests / qualified','Uncovered / qualified','Storefronts','Document-ready / active providers','Recurring plans','Processor-paid / manual collection records','Recommended next action'],marketRows):p('No market observations yet.')),

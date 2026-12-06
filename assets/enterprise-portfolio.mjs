@@ -23,6 +23,15 @@ async function start(){
  let busy=false,revision=0,requestKey=null,fingerprint=null;
  const action=(label,fn,cls='btn btn-outline-dark btn-sm',refresh=true)=>h('button',{type:'button',class:cls,onclick:async()=>{if(busy)return;busy=true;status.textContent='';try{await fn();if(refresh)await render()}catch(e){status.textContent=e?.message||'Request not completed. Check access and inputs.'}finally{busy=false}}},label);
  const command=(id,a,payload)=>db.rpc('nrs_ep_command',{p_workspace:id,p_action:a,p_payload:payload});
+ const {turnoverScenario}=await import('./demand-allocation.mjs');
+ function turnoverPlanner(){
+  const fields=[['window_minutes','Checkout to check-in window (minutes)',300],['clean_minutes','Cleaning (minutes)',120],['laundry_minutes','Laundry (minutes)',60],['replenish_minutes','Inspection and restock (minutes)',30],['travel_minutes','Travel (minutes)',30],['buffer_minutes','Contingency (minutes)',30],['workers','Workers',1],['hourly_cents','Labor per worker-hour (cents)',2500],['other_cents','Other direct costs (cents)',2500],['price_cents','Proposed turnover price (cents)',19900]];
+  const controls=fields.map(([key,label,v])=>[key,label,input({type:'number',step:1,min:0},String(v))]),output=p('');
+  function calculate(){try{const r=turnoverScenario(Object.fromEntries(controls.map(([k,,el])=>[k,Number(el.value)])));output.textContent=(r.fits_window?'Fits assumed window. ':'Exceeds assumed window. ')+r.elapsed_minutes+' minutes planned · '+r.remaining_minutes+' minutes remaining · direct cost '+USD(r.direct_cost_cents)+' · contribution '+USD(r.planned_contribution_cents)+'.';}catch{output.textContent='Enter valid nonnegative integer inputs.'}}
+  controls.forEach(([, ,el])=>el.addEventListener('input',calculate));calculate();
+  return h('details',{},h('summary',{},'Rental turnover capacity & cost planner'),p('Conservative sequential estimate, not a provider commitment. Time includes travel and contingency; verify actual access, laundry, staffing and guest deadline. No booking or price change occurs here.'),h('div',{class:'grid2'},...controls.map(([,label,el])=>field(label,el))),output);
+ }
+
  async function render(){
   const generation=++revision;
   try{
@@ -59,10 +68,12 @@ async function start(){
     return h('article',{class:'obj'},h('div',{class:'row'},h('h3',{},u.name),h('span',{class:'st st-dev'},u.review_state.replaceAll('_',' '))),p((template?.name||u.package_id)+' · '+(template?.market_scope==='national'?'Remote market':u.city+', '+u.state)),
      p('Commercial hold: no public bookings, checkout, legacy executive grants or customer model execution. Internal review does not release this hold.'),
      h('a',{class:'btn btn-outline-dark btn-sm',href:unitHref(u)},u.package_id==='business_ops'?'Open managed operations':'Configure private storefront and services'),
+     h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/demand/?workspace='+encodeURIComponent(u.workspace_id)},'Demand and capacity workspace'),
      h('div',{class:'grid2'},h('div',{class:'obj'},h('strong',{},i.setup_recorded+' / '+i.setup_total),p('Owner evidence records')),h('div',{class:'obj'},h('strong',{},i.next_step),p('Recommended next step')),h('div',{class:'obj'},h('strong',{},i.demand_90d==null?'Insufficient cohort':String(i.demand_90d)),p('Open network requests, last 90 days (aggregate only)')),h('div',{class:'obj'},h('strong',{},i.qualified_90d==null?'Insufficient cohort':String(i.qualified_90d)),p('Qualified network requests; not assigned customers'))),
      p('Private internal observations: '+i.observed_prospect_records+' prospect records · '+i.internally_accepted_tasks+' internally accepted work items. Last scheduled observation: '+fmt(u.last_observation_at)),
      h('details',{},h('summary',{},'Model workflows and planning economics'),...((template?.workflow_manifest||[]).map(w=>p(w))),p('Assumptions only; use realistic direct costs and reserves. No earnings promise.'),
       h('div',{class:'grid2'},field('Price per service unit (USD)',price),field('Direct cost per unit (USD)',cost),field('Monthly volume assumption',volume),field('Monthly acquisition cost (USD)',cac)),projection,editable?action('Save assumptions',()=>{const v=values();scenario(v);return command(u.workspace_id,'update_economics',v)}):null),
+     u.package_id==='turnover'?turnoverPlanner():null,
      h('details',{},h('summary',{},'Readiness evidence ('+i.setup_recorded+'/'+i.setup_total+')'),...items),
      u.review_state==='review_requested'?action('Withdraw review request',()=>command(u.workspace_id,'withdraw_review',{})):u.review_state==='setup'?h('details',{},h('summary',{},'Request independent internal review'),field('Review summary',note),h('label',{class:'consent'},ok,h('span',{},'I recorded truthful evidence and request internal qualification review only.')),action('Submit review request',()=>command(u.workspace_id,'request_review',{note:note.value.trim(),consent:ok.checked}))):p('Internal review recorded. Commercial launch still requires separate qualification.'),
      u.review_note?p('Review note: '+u.review_note):null);
@@ -76,7 +87,7 @@ async function start(){
     }),queue.length?null:p('No pending independent reviews.'));
    }
    root.replaceChildren(h('div',{class:'admin-wrap wrap'},h('div',{class:'page-head'},h('div',{},h('h1',{},'Enterprise portfolio'),p('Start a private operating unit from day one.')),action('Sign out',async()=>{await auth.signOut()},'btn btn-outline-dark btn-sm')),
-    status,createPanel,panel('Your businesses',...(workspaces.length?workspaces.map(unitCard):[p('No workspaces yet. Choose a model to start.')])),reviewPanel));
+    status,h('a',{class:'btn btn-outline-dark btn-sm',href:'../../client/demand/'},'Shared demand & referral workspace'),createPanel,panel('Your businesses',...(workspaces.length?workspaces.map(unitCard):[p('No workspaces yet. Choose a model to start.')])),reviewPanel));
   }catch(e){if(generation===revision)root.replaceChildren(panel('Portfolio unavailable',p('Check your account and deployment configuration.'),action('Retry',async()=>{}),h('a',{href:'../../app/?legacy=1'},'Existing workspace')))}
  }
  try{auth.consumeUrlSession()}catch{}
