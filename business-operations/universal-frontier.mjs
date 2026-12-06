@@ -65,13 +65,18 @@ export function createUniversalGateway({env=process.env,fetcher=fetch,wait=sleep
    for(const leg of [1,2]){
     // Every leg rechecks actual processor funding and current database authority, including the entire reservation.
     if(leg===2&&(await refresh(period))?.state!=='funded')break;
-    const c=await rpc('nrs_uf_start',{...base,p_leg:leg});if(!c?.ok)break;
+    const c=await rpc('nrs_uf_start',{...base,p_leg:leg,p_dispatch:false});if(!c?.ok)break;
     if(c.job_id!==job||c.leg!==leg)throw Error('Claim mismatch');
     const body=makeRequest(c);
     // No fallback, no provider substitution, no BYOK, no tool invocation.
     const endpoints=await gateway('/models/'+c.model.split('/').map(encodeURIComponent).join('/')+'/endpoints');
     const list=endpoints?.endpoints||endpoints?.data?.endpoints||endpoints?.data;
     if(!Array.isArray(list)||!list.some(e=>verifyEndpoint(c,e)))throw Error('Endpoint policy or price unverified');
+    // Refresh processor funds immediately before the one-use dispatch permit.
+    if((await refresh(period))?.state!=='funded')break;
+    const permit=await rpc('nrs_uf_start',{...base,p_leg:leg,p_dispatch:true});
+    if(!permit?.ok)break;
+    if(JSON.stringify(makeRequest(permit))!==JSON.stringify(body))throw Error('Dispatch policy changed');
     attempted++;
     const completion=await gateway('/chat/completions',body);
     const gen=completion?.id;if(typeof gen!=='string'||gen.length<3||gen.length>200)throw Error('Missing generation receipt');
