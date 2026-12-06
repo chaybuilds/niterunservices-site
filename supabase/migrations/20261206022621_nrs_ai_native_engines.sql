@@ -77,7 +77,7 @@ BEGIN
   FOR k IN SELECT value FROM jsonb_array_elements_text(fields||'["row_id"]'::jsonb) LOOP
    IF jsonb_typeof(r->k) IS DISTINCT FROM 'number' THEN RAISE EXCEPTION 'missing or nonnumeric field %',k;END IF;
    v:=(r->>k)::numeric;
-   IF v<>trunc(v) OR v<0 OR v>1000000000 THEN RAISE EXCEPTION 'integer within permitted range required';END IF;
+   IF v<>trunc(v) OR v<0 OR v>1000000000 OR (k NOT LIKE '%_cents' AND v>1000000) THEN RAISE EXCEPTION 'integer within permitted range required';END IF;
    IF (k LIKE '%_bps' AND v>10000) OR (k LIKE '%_score' AND v>100) OR (k IN ('eligibility_confirmed','contact_authorized','open_quote','qualification_confirmed') AND v>1) OR (k='row_id' AND (v<1 OR v>1000000)) THEN RAISE EXCEPTION 'field outside valid bounds';END IF;
   END LOOP;
   row_id:=(r->>'row_id')::int;IF row_id=ANY(seen) THEN RAISE EXCEPTION 'duplicate row id';END IF;seen:=array_append(seen,row_id);
@@ -167,7 +167,8 @@ DECLARE u uuid;r public.nrs_ai_runs%ROWTYPE;
 BEGIN
  u:=public.nrs_require_manager(w);
  SELECT * INTO r FROM public.nrs_ai_runs WHERE id=p_run AND workspace_id=w FOR UPDATE;
- IF NOT FOUND OR r.created_by=u OR NOT EXISTS(SELECT 1 FROM public.nrs_ai_results WHERE run_id=p_run AND state='prepared') OR p_decision IS NULL OR p_reason IS NULL OR NOT ((p_decision='accepted_internal' AND p_reason='calculation_checked') OR (p_decision='rejected' AND p_reason IN ('source_insufficient','calculation_issue','scope_issue'))) THEN RAISE EXCEPTION 'separate manager and prepared result required';END IF;
+ PERFORM public.nrs_require_manager(w);
+ IF r.id IS NULL OR r.created_by=u OR NOT EXISTS(SELECT 1 FROM public.nrs_ai_results WHERE run_id=p_run AND state='prepared') OR p_decision IS NULL OR p_reason IS NULL OR NOT ((p_decision='accepted_internal' AND p_reason='calculation_checked') OR (p_decision='rejected' AND p_reason IN ('source_insufficient','calculation_issue','scope_issue'))) THEN RAISE EXCEPTION 'separate manager and prepared result required';END IF;
  INSERT INTO public.nrs_ai_reviews(run_id,workspace_id,reviewed_by,decision,reason) VALUES(p_run,w,u,p_decision,p_reason);
  INSERT INTO public.nrs_ai_events(workspace_id,run_id,kind,actor,details) VALUES(w,p_run,'reviewed',u,jsonb_build_object('decision',p_decision,'reason',p_reason,'commercial_release',false));
  RETURN true;
