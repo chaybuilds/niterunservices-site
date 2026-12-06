@@ -130,6 +130,11 @@ BEGIN
    SELECT * INTO c FROM public.nrs_da_capacity WHERE workspace_id=p_workspace;
    v_slots:=(p_payload->>'slots')::int;v_days:=(p_payload->>'days')::int;
    IF NOT FOUND OR c.state<>'pending' OR EXISTS(SELECT 1 FROM public.nrs_ep_units WHERE workspace_id=p_workspace) OR u=c.proposed_by OR v_slots IS NULL OR v_slots NOT BETWEEN 1 AND c.requested_slots OR v_days IS NULL OR v_days NOT BETWEEN 1 AND 7 OR char_length(note) NOT BETWEEN 8 AND 500 OR p_payload->'consent' IS DISTINCT FROM 'true'::jsonb THEN RAISE EXCEPTION 'independent capacity review required'; END IF;
+   IF NOT EXISTS(SELECT 1 FROM public.nrs_storefronts s JOIN public.nrs_workspaces w ON w.id=s.workspace_id
+     WHERE s.workspace_id=p_workspace AND s.active AND NOT w.paused AND s.enterprise_type IN ('cleaning','turnover','detailing','lawn','cleanout','facilities') AND cardinality(s.service_zips)>0
+     AND EXISTS(SELECT 1 FROM public.nrs_services v WHERE v.workspace_id=w.id AND v.active)
+     AND EXISTS(SELECT 1 FROM public.nrs_providers p WHERE p.workspace_id=w.id AND p.status='active' AND p.has_insurance AND p.has_transport
+       AND nullif(p.insurance_path,'') IS NOT NULL AND p.insurance_expires>=current_date AND nullif(p.id_path,'') IS NOT NULL AND p.agreement_accepted_at IS NOT NULL AND p.background_status='clear')) THEN RAISE EXCEPTION 'active storefront, ZIP coverage, service and eligible provider records required';END IF;
    UPDATE public.nrs_da_capacity SET approved_slots=v_slots,approved_by=u,approved_until=now()+make_interval(days=>v_days),approval_note=note,state='approved' WHERE workspace_id=p_workspace;
    kind:='capacity.approved';
   ELSE
