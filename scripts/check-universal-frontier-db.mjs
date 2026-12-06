@@ -60,6 +60,7 @@ try{
  await route('anthropic/claude-sonnet-5.5','anthropic','anthropic','critic',9600,2,10);
  await route('google/gemini-3-flash','vertex','google','critic',9600,0.5,3);
  const choice=await val('select nrs_bo_private.uf_choose($1)',[w]);assert.equal(choice.primary_model,'openai/gpt-5');assert.equal(choice.critic_model,'google/gemini-3-flash');assert.equal(choice.primary_reserve,2);assert.equal(choice.critic_reserve,1);
+ await role('service_role');assert.equal((await claim(j1)).ok,false);await db.exec('RESET ROLE');await q("insert into nrs_bo_private.uf_period_grants(period_id,labs,consent_sha256,expires_at) values($1,ARRAY['openai','google'],repeat('c',64),now()+interval '1 day')",[period]);
  await role('service_role');const c1=await claim(j1);assert.equal(c1.ok,true);assert.equal(c1.reserved_cents,3);assert.equal((await claim(j2)).ok,false);assert.equal((await claim(j1)).ok,false);
  const start=(c,leg,dispatch=true)=>service('nrs_uf_start',[c.job_id,c.fence,leg,dispatch]);
  const record=(c,leg,gen,cost,result)=>val('select public.nrs_uf_record($1,$2,$3,$4,$5,$6::jsonb)',[c.job_id,c.fence,leg,gen,cost,JSON.stringify(result)]);
