@@ -45,6 +45,7 @@ try{
  await assert.rejects(()=>intake(key(1),{...packet,records:[{...row,company:'Changed'}]}));
  const dup=await intake(key(2),{...packet,records:[{...row,company:' FIXTURE COMPANY '}]});assert.equal(dup.duplicates_skipped,1);
  await assert.rejects(()=>intake(key(3),{...packet,records:[{...row,company:'Other',source_url:'https://other.test',email:'fixture@example.test'}]}));
+ for(const url of ['https://localhost/','https://host.local/path','https://name:secret@example.test','https://127.0.0.1/'])await assert.rejects(()=>intake(key(3),{...packet,records:[{...row,company:'Unsafe source',source_url:url}]}));
  const discovery={...packet,adapter_id:'nrs.discovery.v1',records:[{...row,company:'Discovery fixture',source_url:'https://discovery.test/about'}]};
  await assert.rejects(()=>intake(key(4),discovery));
  await db.exec('RESET ROLE');await q("insert into public.nrs_opportunities(workspace_id,name,website,website_verified,website_status) values($1,'Discovery fixture','https://discovery.test/about',true,200)",[w]);
@@ -65,11 +66,19 @@ try{
  for(const stage of ['contact_ready','contacted','conversation','qualified','proposal'])await sales('record_outcome',{prospect_id:referral,stage,evidence_note:'Synthetic observed buyer stage '+stage});
  const cid=await command('create_contract',plan);await command('authorize_contract',{contract_id:cid,...auth});await sales('record_outcome',{prospect_id:referral,stage:'contracted',contract_id:cid,evidence_note:'Synthetic scoped contract'});
  s=await snapshot();assert.equal(s.partners[0].contracted,1);assert.equal(s.partners[0].funded_clients,0);
+ const dates=(await q('select current_date::text as starts_on,(current_date+7)::text as ends_on')).rows[0];
+ const period=await val('select public.nrs_bo_intel_command($1,$2,$3::jsonb)',[w,'create_period',JSON.stringify({contract_id:cid,...dates,other_reserve_cents:100000,model_cap_cents:100,consent_ref:'Synthetic explicit hosted scope',consent:true})]);
+ await role('service_role');await val('select public.nrs_bo_bind_checkout($1,$2)',[period,'cs_live_referralfixture']);
+ const funded={session_id:'cs_live_referralfixture',livemode:true,processor_confirmed:true,available:true,currency:'usd',paid_cents:150000,fee_cents:4500,net_cents:145500,refund_cents:0,disputed:false,intent_id:'pi_referralfixture',charge_id:'ch_referralfixture'};
+ await val('select public.nrs_bo_observe_funding($1,$2::jsonb)',[period,JSON.stringify(funded)]);
+ await role('authenticated',a);assert.equal((await snapshot()).partners[0].funded_clients,1);
+ await role('service_role');await val('select public.nrs_bo_observe_funding($1,$2::jsonb)',[period,JSON.stringify({...funded,refund_cents:100,processor_confirmed:false})]);
+ await role('authenticated',a);assert.equal((await snapshot()).partners[0].funded_clients,0);
  await dist('pause_partner',{partner_id:b});assert.equal((await snapshot()).partners[0].current_authority,false);
  const ref2=await sales('record_signal',signal('Another buyer fixture','home_services','partner_referral','https://buyer2.test/about'));
  await assert.rejects(()=>dist('record_referral',{...ref,prospect_id:ref2}));
  await dist('revoke_partner',{partner_id:b});await assert.rejects(()=>dist('authorize_partner',authz));
  await role('authenticated',o);assert.equal((await snapshot(w2)).partners.length,0);await assert.rejects(()=>dist('pause_partner',{partner_id:b},w2));
  await db.exec('RESET ROLE');await assert.rejects(()=>q('update public.nrs_bo_import_receipts set result=result'));await assert.rejects(()=>q('delete from public.nrs_bo_partner_referrals'));
- console.log(JSON.stringify({ok:true,fixture:'isolated PostgreSQL-WASM',batchIdempotency:true,duplicateSuppression:true,sourceBinding:true,tenantIsolation:true,partnerAgreementRequired:true,consentedAttribution:true,contractNotCash:true,revocation:true,immutableReceipts:true,externalActions:0,payouts:0}));
+ console.log(JSON.stringify({ok:true,fixture:'isolated PostgreSQL-WASM',batchIdempotency:true,duplicateSuppression:true,sourceBinding:true,tenantIsolation:true,partnerAgreementRequired:true,consentedAttribution:true,contractNotCash:true,fundedAttributionAndRefund:true,revocation:true,immutableReceipts:true,externalActions:0,payouts:0}));
 }finally{await db.close()}
