@@ -121,10 +121,10 @@ BEGIN
  INSERT INTO public.nrs_bo_intel_receipts(workspace_id,period_id,job_id,kind,evidence) VALUES(w,p.id,j.id,'job.dispatched',jsonb_build_object('runtime','universal_council','reservation_cents',reservation,'route',choice,'cap_cents',cap));
  RETURN jsonb_build_object('ok',true,'job_id',j.id,'period_id',p.id,'fence',f,'reserved_cents',reservation);
 END $$;
-CREATE FUNCTION nrs_bo_private.uf_start(p_job uuid,p_fence uuid,p_leg int) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+CREATE FUNCTION nrs_bo_private.uf_start(p_job uuid,p_fence uuid,p_leg int,p_dispatch boolean) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE j public.nrs_bo_frontier_jobs%ROWTYPE;u public.nrs_uf_councils%ROWTYPE;r nrs_bo_private.uf_routes%ROWTYPE;brief text;draft jsonb;
 BEGIN
- SELECT * INTO u FROM public.nrs_uf_councils WHERE job_id=p_job AND fence=p_fence;IF NOT FOUND OR p_leg NOT IN (1,2) THEN RETURN jsonb_build_object('ok',false);END IF;
+ SELECT * INTO u FROM public.nrs_uf_councils WHERE job_id=p_job AND fence=p_fence;IF NOT FOUND OR p_leg IS NULL OR p_leg NOT IN (1,2) OR p_dispatch IS NULL THEN RETURN jsonb_build_object('ok',false);END IF;
  PERFORM 1 FROM public.nrs_controls WHERE id=1 AND global_execution_enabled FOR SHARE;IF NOT FOUND THEN RETURN jsonb_build_object('ok',false);END IF;
  PERFORM 1 FROM public.nrs_workspaces WHERE id=u.workspace_id AND NOT paused FOR UPDATE;IF NOT FOUND THEN RETURN jsonb_build_object('ok',false);END IF;
  SELECT * INTO j FROM public.nrs_bo_frontier_jobs WHERE id=p_job FOR UPDATE;
@@ -139,7 +139,7 @@ BEGIN
  SELECT * INTO r FROM nrs_bo_private.uf_routes WHERE id=CASE p_leg WHEN 1 THEN u.primary_route ELSE u.critic_route END FOR SHARE;
  IF NOT FOUND OR r.revoked_at IS NOT NULL OR r.qualified_until<=now() THEN RETURN jsonb_build_object('ok',false);END IF;
  SELECT input->>'brief' INTO brief FROM public.nrs_bo_tasks WHERE id=j.task_id;
- INSERT INTO public.nrs_uf_leg_starts(job_id,leg) VALUES(p_job,p_leg);
+ IF p_dispatch THEN INSERT INTO public.nrs_uf_leg_starts(job_id,leg) VALUES(p_job,p_leg);END IF;
  RETURN jsonb_build_object('ok',true,'job_id',p_job,'leg',p_leg,'model',r.model,'provider',r.provider,'input_limit',r.max_input_tokens,'output_limit',r.max_output_tokens,'input_microusd',r.input_microusd_per_token,'output_microusd',r.output_microusd_per_token,'reserve_cents',nrs_bo_private.uf_reserve(r),'brief',brief,'draft',draft);
 END $$;
 CREATE FUNCTION nrs_bo_private.uf_record(p_job uuid,p_fence uuid,p_leg int,p_generation text,p_cost int,p_result jsonb) RETURNS bool LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
@@ -150,7 +150,7 @@ BEGIN
  SELECT * INTO j FROM public.nrs_bo_frontier_jobs WHERE id=p_job AND state='dispatched' AND fence=p_fence FOR UPDATE;IF NOT FOUND THEN RAISE EXCEPTION 'dispatch no longer open';END IF;
  SELECT * INTO old FROM public.nrs_uf_leg_results WHERE job_id=p_job AND leg=p_leg;
  IF FOUND THEN IF old.generation_id=p_generation AND old.charged_cents=p_cost AND old.result IS NOT DISTINCT FROM p_result THEN RETURN true;END IF;RAISE EXCEPTION 'conflicting generation receipt';END IF;
- IF NOT EXISTS(SELECT 1 FROM public.nrs_uf_leg_starts WHERE job_id=p_job AND leg=p_leg) OR p_cost IS NULL OR p_cost<0 OR p_generation IS NULL OR char_length(p_generation) NOT BETWEEN 3 AND 200 OR EXISTS(SELECT 1 FROM public.nrs_bo_frontier_jobs WHERE provider_generation_id=p_generation) THEN RAISE EXCEPTION 'valid reconciled generation required';END IF;
+ IF NOT EXISTS(SELECT 1 FROM public.nrs_uf_leg_starts WHERE job_id=p_job AND leg=p_leg) OR p_cost IS NULL OR p_cost<0 OR p_cost>1000000 OR p_generation IS NULL OR char_length(p_generation) NOT BETWEEN 3 AND 200 OR EXISTS(SELECT 1 FROM public.nrs_bo_frontier_jobs WHERE provider_generation_id=p_generation) THEN RAISE EXCEPTION 'valid reconciled generation required';END IF;
  IF p_result IS NOT NULL AND (jsonb_typeof(p_result) IS DISTINCT FROM 'object' OR (p_leg=1 AND (p_result-ARRAY['draft','needs_review','review_reason']<>'{}'::jsonb OR jsonb_typeof(p_result->'draft') IS DISTINCT FROM 'string' OR char_length(btrim(p_result->>'draft')) NOT BETWEEN 1 AND 2000 OR p_result->'needs_review' IS DISTINCT FROM 'true'::jsonb OR jsonb_typeof(p_result->'review_reason') IS DISTINCT FROM 'string' OR char_length(btrim(p_result->>'review_reason')) NOT BETWEEN 5 AND 500)) OR (p_leg=2 AND (p_result-ARRAY['verdict','reason']<>'{}'::jsonb OR coalesce(p_result->>'verdict','') NOT IN ('agree','disagree') OR jsonb_typeof(p_result->'reason') IS DISTINCT FROM 'string' OR char_length(btrim(p_result->>'reason')) NOT BETWEEN 5 AND 500))) THEN RAISE EXCEPTION 'invalid bounded council output';END IF;
  INSERT INTO public.nrs_uf_leg_results(job_id,leg,generation_id,charged_cents,result) VALUES(p_job,p_leg,p_generation,p_cost,p_result);
  RETURN true;
@@ -208,16 +208,16 @@ DECLARE u uuid:=auth.uid();v jsonb:=NULL;ws jsonb;BEGIN
  END IF;
  RETURN jsonb_build_object('workspaces',ws,'detail',v,'catalog',(SELECT jsonb_agg(to_jsonb(c) ORDER BY lab) FROM public.nrs_uf_catalog c),'scope','text_only_review_draft_pilot','commercial_release',false);
 END $$;
-REVOKE ALL ON FUNCTION nrs_bo_private.uf_reserve(nrs_bo_private.uf_routes),nrs_bo_private.uf_choose(uuid),nrs_bo_private.uf_current(public.nrs_bo_frontier_jobs,public.nrs_uf_councils),nrs_bo_private.uf_claim(uuid,uuid),nrs_bo_private.uf_start(uuid,uuid,int),nrs_bo_private.uf_record(uuid,uuid,int,text,int,jsonb),nrs_bo_private.uf_settle(uuid,uuid,bool),nrs_bo_private.uf_ledger_guard(),nrs_bo_private.uf_watchdog(),nrs_bo_private.uf_candidates(int),nrs_bo_private.uf_snapshot(uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION nrs_bo_private.uf_claim(uuid,uuid),nrs_bo_private.uf_start(uuid,uuid,int),nrs_bo_private.uf_record(uuid,uuid,int,text,int,jsonb),nrs_bo_private.uf_settle(uuid,uuid,bool),nrs_bo_private.uf_candidates(int) TO service_role;
+REVOKE ALL ON FUNCTION nrs_bo_private.uf_reserve(nrs_bo_private.uf_routes),nrs_bo_private.uf_choose(uuid),nrs_bo_private.uf_current(public.nrs_bo_frontier_jobs,public.nrs_uf_councils),nrs_bo_private.uf_claim(uuid,uuid),nrs_bo_private.uf_start(uuid,uuid,int,bool),nrs_bo_private.uf_record(uuid,uuid,int,text,int,jsonb),nrs_bo_private.uf_settle(uuid,uuid,bool),nrs_bo_private.uf_ledger_guard(),nrs_bo_private.uf_watchdog(),nrs_bo_private.uf_candidates(int),nrs_bo_private.uf_snapshot(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION nrs_bo_private.uf_claim(uuid,uuid),nrs_bo_private.uf_start(uuid,uuid,int,bool),nrs_bo_private.uf_record(uuid,uuid,int,text,int,jsonb),nrs_bo_private.uf_settle(uuid,uuid,bool),nrs_bo_private.uf_candidates(int) TO service_role;
 GRANT EXECUTE ON FUNCTION nrs_bo_private.uf_snapshot(uuid) TO authenticated;
 CREATE FUNCTION public.nrs_uf_claim(p_job uuid,p_period uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.uf_claim(p_job,p_period) $$;
-CREATE FUNCTION public.nrs_uf_start(p_job uuid,p_fence uuid,p_leg int) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.uf_start(p_job,p_fence,p_leg) $$;
+CREATE FUNCTION public.nrs_uf_start(p_job uuid,p_fence uuid,p_leg int,p_dispatch boolean) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.uf_start(p_job,p_fence,p_leg,p_dispatch) $$;
 CREATE FUNCTION public.nrs_uf_record(p_job uuid,p_fence uuid,p_leg int,p_generation text,p_cost int,p_result jsonb) RETURNS bool LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.uf_record(p_job,p_fence,p_leg,p_generation,p_cost,p_result) $$;
 CREATE FUNCTION public.nrs_uf_settle(p_job uuid,p_fence uuid) RETURNS jsonb LANGUAGE sql SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.uf_settle(p_job,p_fence,false) $$;
 CREATE FUNCTION public.nrs_uf_candidates(p_limit int DEFAULT 1) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.uf_candidates(p_limit) $$;
 CREATE FUNCTION public.nrs_uf_snapshot(w uuid DEFAULT NULL) RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.uf_snapshot(w) $$;
-REVOKE ALL ON FUNCTION public.nrs_uf_claim(uuid,uuid),public.nrs_uf_start(uuid,uuid,int),public.nrs_uf_record(uuid,uuid,int,text,int,jsonb),public.nrs_uf_settle(uuid,uuid),public.nrs_uf_candidates(int),public.nrs_uf_snapshot(uuid) FROM PUBLIC,anon,authenticated,service_role;
-GRANT EXECUTE ON FUNCTION public.nrs_uf_claim(uuid,uuid),public.nrs_uf_start(uuid,uuid,int),public.nrs_uf_record(uuid,uuid,int,text,int,jsonb),public.nrs_uf_settle(uuid,uuid),public.nrs_uf_candidates(int) TO service_role;
+REVOKE ALL ON FUNCTION public.nrs_uf_claim(uuid,uuid),public.nrs_uf_start(uuid,uuid,int,bool),public.nrs_uf_record(uuid,uuid,int,text,int,jsonb),public.nrs_uf_settle(uuid,uuid),public.nrs_uf_candidates(int),public.nrs_uf_snapshot(uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.nrs_uf_claim(uuid,uuid),public.nrs_uf_start(uuid,uuid,int,bool),public.nrs_uf_record(uuid,uuid,int,text,int,jsonb),public.nrs_uf_settle(uuid,uuid),public.nrs_uf_candidates(int) TO service_role;
 GRANT EXECUTE ON FUNCTION public.nrs_uf_snapshot(uuid) TO authenticated;
 DO $$ BEGIN IF to_regprocedure('cron.schedule(text,text,text)') IS NOT NULL THEN PERFORM cron.schedule('nrs-universal-frontier-watchdog','*/5 * * * *','SELECT nrs_bo_private.uf_watchdog();');END IF;END $$;
