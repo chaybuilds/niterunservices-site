@@ -76,6 +76,8 @@ try{
  // Prior workspaces are not subject to new-unit commercial hold.
  const legacy=await val("insert into public.nrs_workspaces(name,created_by) values('Legacy',$1) returning id",[admin]);
  await q('insert into public.nrs_orders(workspace_id) values($1)',[legacy]);
+ // A workspace member sees identity only, not manager-only economics or evidence.
+ await q("insert into public.nrs_memberships values($1,$2,'member')",[clean,b]);await role(b);const member=(await snap()).workspaces.find(x=>x.workspace_id===clean);assert.equal(member.planned_price_cents,null);assert.equal(member.review_note,null);assert.equal(member.intelligence,null);await db.exec('RESET ROLE');
  // Cohorts below 5 suppressed, and raw customer details never included.
  await q("insert into public.nrs_service_demand(category,city,state,status,contact_email,request_text) select 'cleaning','Wilmington','NC','qualified','fixture@example.test','Private request' from generate_series(1,4)");
  await role(a);s=await snap();assert.equal(s.workspaces.find(x=>x.workspace_id===clean).intelligence.demand_90d,null);
