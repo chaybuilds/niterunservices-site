@@ -272,3 +272,8 @@ fieldset.cl{border:1px solid #e6e3dc;border-radius:10px;padding:.6rem .9rem;marg
 [data-evidence-delivery] .panel,[data-evidence-delivery] .obj,[data-evidence-delivery] .field,[data-evidence-delivery] .grid2>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
 [data-evidence-delivery] input,[data-evidence-delivery] select{min-width:0;max-width:100%;box-sizing:border-box}
 @media(max-width:600px){[data-evidence-delivery] .grid2{grid-template-columns:minmax(0,1fr)}}
+
+[data-universal-frontier] .btn{white-space:normal;max-width:100%;overflow-wrap:anywhere}
+[data-universal-frontier] .panel,[data-universal-frontier] .obj,[data-universal-frontier] .field,[data-universal-frontier] .grid2>*{min-width:0;max-width:100%;overflow-wrap:anywhere}
+[data-universal-frontier] select{min-width:0;max-width:100%;box-sizing:border-box}
+@media(max-width:600px){[data-universal-frontier] .grid2{grid-template-columns:minmax(0,1fr)}}
