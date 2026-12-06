@@ -695,13 +695,14 @@
   support:()=>[head('Support'),card(null,h('p',{},'Email ',h('a',{href:'mailto:chayson@niterun.com?subject=NiteRun%20Services%20support'},'chayson@niterun.com'),'. Include your business name, never your password.'))]};
  async function render(){
   const [view,arg]=(location.hash.slice(1)||'overview').split('/');
-  const unitView=S.ep?(S.ep.package_id==='business_ops'?'business-ops':'ops'):null;
+  const unitView=S.ep?((S.ep.package_id==='business_ops'||S.ep.package_id.startsWith('ai_'))?'business-ops':'ops'):null;
   const allowed=S.ep?[unitView,'settings','support']:null;
   const key=allowed&&!allowed.includes(view)?unitView:(view==='report'||view==='activity'||VIEWS[view]?view:'overview');
   document.querySelectorAll('.ops-photos').forEach(x=>x.remove());
   const pend=S.aps.filter(a=>a.status==='pending').length,openP=S.props.filter(p=>p.status==='proposed').length;
   const nav=h('nav',{class:'side','aria-label':'Workspace'},h('div',{class:'side-ws'},h('small',{},'YOUR BUSINESS'),h('strong',{},brand())),
    h('a',{href:BASE+'enterprise/portfolio/'},'Enterprise portfolio'),
+   ...(S.ep?.package_id?.startsWith('ai_')?[h('a',{href:BASE+'enterprise/intelligence/?workspace='+encodeURIComponent(S.ws.id)},'AI intelligence')]:[]),
    ...NAV.filter(([k])=>!allowed||allowed.includes(k)).map(([k,t])=>h('a',{href:'#'+k,class:(k===key||(key==='report'&&k==='orders'))?'on':'','aria-current':k===key?'page':null},t,
     k==='pipeline'&&pend?h('span',{class:'count'},String(pend)):null,k==='intelligence'&&openP?h('span',{class:'count'},String(openP)):null)));
   const main=h('div',{class:'app-main'},h('p',{class:'muted'},'Loading…'));
