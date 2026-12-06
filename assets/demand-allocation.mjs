@@ -90,7 +90,7 @@ async function boot(){
    }
    root.replaceChildren(h('div',{class:'admin-wrap wrap'},h('div',{class:'page-head'},h('div',{},h('h1',{},'Demand & referral workspace'),p('Verified request ownership, customer choice and independent capacity review.')),button('Sign out',async()=>{await auth.signOut()})),status,
     panel('My service requests',p('Use the receipt code shown when you submitted the request. Sign in using the same confirmed email. Matching is not consent to share; you choose a business separately.'),field('Original request receipt code',requestKey),claim,...(requests.length?requests:[p('No linked service requests.')]),h('a',{href:'../../#request'},'Submit a service request')),
-    ownerPanel,adminPanel,p('No payments, customer dispatch or automatic messages are initiated by this workspace.')));
+    ownerPanel,adminPanel,h('a',{class:'btn btn-outline-dark btn-sm',href:'../commercial/'},'Commercial readiness or link an actual referral booking'),p('No payments, customer dispatch or automatic messages are initiated by this workspace.')));
   }catch{if(g===generation)root.replaceChildren(panel('Demand workspace unavailable',p('Check sign-in and deployment access.'),button('Retry',async()=>{})))}
  }
  try{auth.consumeUrlSession()}catch{}
