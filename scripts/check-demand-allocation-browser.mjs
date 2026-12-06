@@ -61,7 +61,7 @@ try{
  await button('Request referral to this business');assert.equal((await evalJS('window.fixtureCalls.filter(x=>x[0]==="nrs_da_command")')).length,0);
  await evalJS('document.querySelector("input[type=checkbox]").checked=true');await button('Request referral to this business');
  await until(()=>evalJS('document.body.textContent.includes("offered · expires")'),'customer selected referral');
- assert.equal(await evalJS('document.querySelector("a[href*=book/]")===null'),true);
+ assert.equal(await evalJS('Array.from(document.querySelectorAll("a")).every(a=>!a.getAttribute("href")?.includes("book/"))'),true);
  const calls=await evalJS('window.fixtureCalls.filter(x=>x[0]==="nrs_da_command")');assert.equal(calls.length,1);assert.equal(calls[0][1].p_payload.consent,true);
  await button('Withdraw referral');await until(()=>evalJS('document.body.textContent.includes("withdrawn · expires")'),'withdrawn');
  await width(390);await width(1440);assert.deepEqual(errors,[]);
