@@ -138,6 +138,7 @@ CREATE FUNCTION nrs_bo_private.ce_link(p_referral uuid,p_booking_token text,p_co
 DECLARE u uuid:=auth.uid();r public.nrs_da_referrals%ROWTYPE;plan uuid;old uuid;
 BEGIN
  IF u IS NULL OR p_consent IS DISTINCT FROM true OR p_referral IS NULL OR p_booking_token IS NULL OR char_length(p_booking_token) NOT BETWEEN 20 AND 200 THEN RAISE EXCEPTION 'verified buyer and booking receipt required';END IF;
+ PERFORM pg_advisory_xact_lock(738901,1);
  SELECT * INTO r FROM public.nrs_da_referrals WHERE id=p_referral FOR UPDATE;
  IF NOT FOUND OR r.state NOT IN ('accepted','customer_closed') OR (r.state='customer_closed' AND r.outcome IS DISTINCT FROM 'contacted') OR r.consent_at<now()-interval '30 days' OR NOT nrs_bo_private.da_buyer_current(r.request_id,u) THEN RAISE EXCEPTION 'verified buyer and booking receipt required';END IF;
  SELECT p.id INTO plan FROM public.nrs_plans p JOIN public.nrs_customers c ON c.id=p.customer_id AND c.workspace_id=p.workspace_id
@@ -145,7 +146,7 @@ BEGIN
  JOIN public.nrs_service_demand d ON d.id=r.request_id JOIN auth.users au ON au.id=u
  JOIN public.nrs_storefronts st ON st.workspace_id=p.workspace_id
  WHERE p.workspace_id=r.workspace_id AND p.manage_token_sha256=public.nrs_sha(p_booking_token) AND lower(btrim(c.email))=lower(btrim(au.email))
- AND p.created_at>=r.consent_at AND st.enterprise_type=d.category AND prop.zip=d.zip AND lower(btrim(prop.city))=lower(btrim(d.city));
+ AND p.created_at>=r.consent_at AND p.created_at<=r.expires_at AND st.enterprise_type=d.category AND prop.zip=d.zip AND lower(btrim(prop.city))=lower(btrim(d.city));
  IF NOT FOUND THEN RAISE EXCEPTION 'verified buyer and booking receipt required';END IF;
  SELECT plan_id INTO old FROM public.nrs_ce_attribution WHERE referral_id=r.id;
  IF FOUND THEN IF old=plan THEN RETURN true;END IF;RAISE EXCEPTION 'referral already linked';END IF;
@@ -214,7 +215,8 @@ BEGIN
  'review_pending',(SELECT count(*) FROM public.nrs_bo_tasks WHERE workspace_id=w AND state IN ('review','escalated')),
  'delivered_30d',(SELECT count(*) FROM public.nrs_bo_deliveries WHERE workspace_id=w AND released_at>=now()-interval '30 days'),
  'customer_accepted_30d',(SELECT count(*) FROM public.nrs_bo_feedback WHERE workspace_id=w AND outcome='accepted' AND created_at>=now()-interval '30 days'),
- 'current_funded_periods',(SELECT count(*) FROM public.nrs_bo_periods WHERE workspace_id=w AND verified_live AND funding_state='funded' AND NOT frozen AND starts_on<=current_date AND ends_on>current_date),
+ 'current_funded_periods',(SELECT count(*) FROM public.nrs_bo_periods WHERE workspace_id=w AND verified_live AND funding_state='funded' AND NOT frozen AND NOT disputed AND refund_cents=0 AND starts_on<=current_date AND ends_on>current_date),
+ 'current_funded_net_cents',(SELECT coalesce(sum(net_cents),0) FROM public.nrs_bo_periods WHERE workspace_id=w AND verified_live AND funding_state='funded' AND NOT frozen AND NOT disputed AND refund_cents=0 AND starts_on<=current_date AND ends_on>current_date),
  'frontier_cost_cents_30d',(SELECT coalesce(sum(charged_cents),0) FROM public.nrs_bo_frontier_jobs WHERE workspace_id=w AND finished_at>=now()-interval '30 days'),
  'fresh_model_headroom_cents',model_budget,'model_policy_qualified',coalesce(model_ready,false),'frontier_route_eligible_for_review',coalesce(model_ready,false) AND model_budget>0 AND reviewer_slots>0 AND NOT held AND NOT paused AND NOT stop) INTO remote;
  capacity:=jsonb_build_object('reviewed_provider_daily_slots',provider_slots,'reviewed_reviewer_daily_slots',reviewer_slots,'provider_document_records',(SELECT count(*) FROM public.nrs_providers p WHERE workspace_id=w AND nrs_bo_private.ce_subject_current(w,'provider',p.id)),'assigned_today',(SELECT count(*) FROM public.nrs_visits WHERE workspace_id=w AND scheduled_date=current_date AND status IN ('assigned','in_progress')));
