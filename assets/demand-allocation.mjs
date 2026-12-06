@@ -47,7 +47,7 @@ async function boot(){
     const candidates=d.candidates||[],refs=d.referrals||[];
     const candidateCards=candidates.map(c=>{
      const [ok,check]=consent('I choose this business and allow it to see only the service type, city, state, ZIP, timing and cadence. No name, email, address or request text is shared. This is not a booking or charge.');
-     return h('article',{class:'obj'},h('h4',{},c.brand),check,button('Request referral to this business',()=>command('choose_enterprise',{request_id:d.id,workspace_id:c.workspace_id,consent:ok.checked})));
+     return h('article',{class:'obj'},h('h4',{},c.brand),check,button('Request referral to this business',()=>{if(!ok.checked)throw Error('Consent required');return command('choose_enterprise',{request_id:d.id,workspace_id:c.workspace_id,consent:true})}));
     });
     const refCards=refs.map(r=>{
      const link=r.available&&r.state==='accepted'?bookingHref(r.slug):null,open=['offered','accepted'].includes(r.state);
