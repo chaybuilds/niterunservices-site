@@ -66,7 +66,7 @@ export function platformKit({esc,href,icon}){
  <meta property="og:type" content="website"><meta property="og:title" content="${esc(title)} | NiteRun Services"><meta property="og:description" content="${esc(desc)}"><meta property="og:url" content="https://niterunservices.com${route}">
  <link rel="icon" href="${href(depth,'assets/favicon.svg')}" type="image/svg+xml">
  <link rel="stylesheet" href="${href(depth,'assets/site.css')}"><link rel="stylesheet" href="${href(depth,'assets/platform.css')}">
- ${scripts.map(s=>`<script defer src="${href(depth,'assets/'+s)}"></script>`).join('')}
+ ${scripts.map(s=>`<script${s.endsWith('.mjs')?' type="module"':' defer'} src="${href(depth,'assets/'+s)}"></script>`).join('')}
  </head><body class="platform ${bodyClass}">
  <a class="skip-link" href="#content">Skip to content</a>${nav(depth)}
  <main id="content" tabindex="-1">${content}</main>${foot(depth)}
