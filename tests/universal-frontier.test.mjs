@@ -15,14 +15,14 @@ function mock(mode='agree'){
   if(u.pathname.endsWith('/nrs_uf_start')){if(p.p_dispatch)starts.push(p.p_leg);return response(p.p_leg===1?c1:c2)}
   if(u.pathname.endsWith('/endpoints')){
    const c=u.pathname.includes('gpt-5')?c1:c2;
-   return response({endpoints:[{provider:c.provider,has_zdr:mode!=='bad_endpoint',has_no_training:true,tags:['structured-output'],pricing:{prompt:String(c.input_microusd/1e6),completion:String(c.output_microusd/1e6)}}]})
+   return response({endpoints:[{provider_name:c.provider,status:0,context_length:400000,max_completion_tokens:128000,supported_parameters:['response_format'],has_zdr:mode!=='bad_endpoint',has_no_training:true,tags:['structured-output'],pricing:{prompt:String(c.input_microusd/1e6),completion:String(c.output_microusd/1e6)}}]})
   }
   if(u.pathname.endsWith('/chat/completions')){
    if(mode==='timeout')throw Error('timeout');
    const first=p.model===c1.model;return response({id:first?'generation_1':'generation_2',choices:[{finish_reason:'stop',message:{content:JSON.stringify(first?draft:mode==='disagree'?{...critic,verdict:'disagree'}:critic)}}]})
   }
   if(u.pathname.endsWith('/generation')){
-   const id=u.searchParams.get('id'),c=id==='generation_1'?c1:c2;return response({data:{id,model:c.model,provider_name:c.provider,is_byok:false,total_cost:mode==='overrun'?0.10:0.005}})
+   const id=u.searchParams.get('id'),c=id==='generation_1'?c1:c2;return response({data:{id,model:c.model,provider_name:c.provider,is_byok:false,tokens_prompt:100,tokens_completion:100,billable_web_search_calls:0,total_cost:mode==='overrun'?0.10:0.005}})
   }
   if(u.pathname.endsWith('/nrs_uf_record')){records.push(p);return response(true)}
   if(u.pathname.endsWith('/nrs_uf_settle')){settled=true;return response({state:starts.length!==records.length?'uncertain':records.length===2&&records[1].p_result?.verdict==='agree'?'review':'blocked'})}
