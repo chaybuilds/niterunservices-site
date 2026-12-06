@@ -78,7 +78,7 @@ BEGIN
   IF v_company IS NULL OR char_length(v_company)<2 OR v_source IS NULL OR v_source !~ '^https://[a-zA-Z0-9.-]+([/:?#].*)?$' THEN RAISE EXCEPTION 'company and public HTTPS source required'; END IF;
   IF v_adapter='nrs.discovery.v1' AND NOT EXISTS(SELECT 1 FROM public.nrs_opportunities o WHERE o.workspace_id=p_workspace AND lower(btrim(o.name))=v_company AND o.website=v_source AND o.website_verified AND o.website_status BETWEEN 200 AND 299 AND (coalesce(o.updated_at,o.created_at) AT TIME ZONE 'UTC')::date=(r->>'observed_on')::date) THEN RAISE EXCEPTION 'no matching workspace discovery evidence'; END IF;
   IF EXISTS(SELECT 1 FROM public.nrs_bo_prospects WHERE workspace_id=p_workspace AND (company_key=v_company OR source_url=v_source)) THEN v_skipped:=v_skipped+1;CONTINUE; END IF;
-  v_id:=nrs_bo_private.sales_command(p_workspace,'record_signal',r||jsonb_build_object('confirmed_source_review',true,'evidence_note',left('Reviewed research adapter '+v_adapter+': '+btrim(p_review),500)));
+  v_id:=nrs_bo_private.sales_command(p_workspace,'record_signal',r||jsonb_build_object('confirmed_source_review',true,'evidence_note',left('Reviewed research adapter '||v_adapter||': '||btrim(p_review),500)));
   v_added:=v_added+1;
  END LOOP;
  v_result:=jsonb_build_object('batch_key',p_batch,'adapter_id',v_adapter,'added',v_added,'duplicates_skipped',v_skipped,'source_count',v_rows,'external_actions',0,'commercial_authority',false);
