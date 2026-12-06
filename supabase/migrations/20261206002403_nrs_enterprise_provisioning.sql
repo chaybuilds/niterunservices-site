@@ -94,13 +94,13 @@ CREATE FUNCTION nrs_bo_private.ep_provision(p_request uuid,p_package text,p_vers
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
 DECLARE u uuid:=auth.uid();w uuid;old public.nrs_ep_units%ROWTYPE;p public.nrs_ep_packages%ROWTYPE;b text:=btrim(p_brand);c text:=btrim(p_city);s text:=upper(btrim(p_state));
 BEGIN
- IF u IS NULL OR p_request IS NULL OR b IS NULL OR char_length(b) NOT BETWEEN 2 AND 80 OR c IS NULL OR char_length(c) NOT BETWEEN 2 AND 80 OR s IS NULL THEN RAISE EXCEPTION 'confirmed account and valid unit identity required'; END IF;
+ IF u IS NULL OR p_request IS NULL OR p_package IS NULL OR p_version IS NULL OR b IS NULL OR char_length(b) NOT BETWEEN 2 AND 80 OR c IS NULL OR char_length(c) NOT BETWEEN 2 AND 80 OR s IS NULL THEN RAISE EXCEPTION 'confirmed account and valid unit identity required'; END IF;
  -- Serialize this provisioning path per account, and reuse the existing workspace creation limit.
  PERFORM 1 FROM auth.users WHERE id=u AND email_confirmed_at IS NOT NULL FOR UPDATE;
  IF NOT FOUND THEN RAISE EXCEPTION 'confirmed account required' USING ERRCODE='42501'; END IF;
  SELECT * INTO old FROM public.nrs_ep_units WHERE created_by=u AND request_key=p_request;
  IF FOUND THEN
-  IF old.package_id<>p_package OR old.package_version<>p_version OR old.initial_brand<>b OR old.city<>c OR old.state<>s THEN RAISE EXCEPTION 'request key conflict'; END IF;
+  IF old.package_id IS DISTINCT FROM p_package OR old.package_version IS DISTINCT FROM p_version OR old.initial_brand IS DISTINCT FROM b OR old.city IS DISTINCT FROM c OR old.state IS DISTINCT FROM s THEN RAISE EXCEPTION 'request key conflict'; END IF;
   PERFORM public.nrs_require_manager(old.workspace_id);RETURN old.workspace_id;
  END IF;
  SELECT * INTO p FROM public.nrs_ep_packages WHERE id=p_package AND version=p_version;
@@ -223,6 +223,23 @@ CREATE FUNCTION public.nrs_ep_command(p_workspace uuid,p_action text,p_payload j
 CREATE FUNCTION public.nrs_ep_snapshot() RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.ep_snapshot() $$;
 REVOKE ALL ON FUNCTION public.nrs_ep_provision(uuid,text,int,text,text,text),public.nrs_ep_command(uuid,text,jsonb),public.nrs_ep_snapshot() FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.nrs_ep_provision(uuid,text,int,text,text,text),public.nrs_ep_command(uuid,text,jsonb),public.nrs_ep_snapshot() TO authenticated;
+-- Narrow platform reviewer queue: no customer contacts or credentials. Independent review never releases the hold.
+CREATE FUNCTION nrs_bo_private.ep_review_queue() RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $$
+DECLARE u uuid:=auth.uid();v jsonb;
+BEGIN
+ IF u IS NULL OR NOT public.nrs_is_admin() THEN RAISE EXCEPTION 'platform review authority required' USING ERRCODE='42501'; END IF;
+ SELECT coalesce(jsonb_agg(to_jsonb(r)),'[]'::jsonb) INTO v FROM (
+ SELECT x.workspace_id,w.name,x.package_id,x.package_version,x.city,x.state,x.review_note,x.created_at,
+ (SELECT jsonb_agg(jsonb_build_object('label',i.label,'evidence_note',i.evidence_note,'recorded_at',i.recorded_at) ORDER BY i.sort) FROM public.nrs_ep_setup i WHERE i.workspace_id=x.workspace_id) setup
+ FROM public.nrs_ep_units x JOIN public.nrs_workspaces w ON w.id=x.workspace_id WHERE x.review_state='review_requested' AND x.created_by<>u ORDER BY x.created_at LIMIT 50
+ )r;
+ RETURN v;
+END $$;
+REVOKE ALL ON FUNCTION nrs_bo_private.ep_review_queue() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION nrs_bo_private.ep_review_queue() TO authenticated;
+CREATE FUNCTION public.nrs_ep_review_queue() RETURNS jsonb LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp AS $$ SELECT nrs_bo_private.ep_review_queue() $$;
+REVOKE ALL ON FUNCTION public.nrs_ep_review_queue() FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.nrs_ep_review_queue() TO authenticated;
 -- Existing pg_cron installation only; local isolated fixtures do not install extensions.
 DO $$ BEGIN
  IF to_regprocedure('cron.schedule(text,text,text)') IS NOT NULL THEN
