@@ -31,7 +31,7 @@
   const pause=w=>h('button',{class:'btn btn-outline-dark btn-sm',type:'button',onclick:async()=>{try{await db.rpc('nrs_set_workspace_paused',{p_workspace:w.id,p_paused:!w.paused,p_reason:'Admin control center'});render()}catch(e){msg(e.message,'error')}}},w.paused?'Resume':'Pause');
   const counts={};for(const r of runs)counts[r.state]=(counts[r.state]||0)+1;
   root.replaceChildren(h('div',{class:'admin-wrap wrap'},
-   h('div',{class:'page-head'},h('h1',{},'Control center'),h('p',{class:'muted'},'Signed in as ',user.email||'',' · ',h('a',{href:BASE+'app/'},'Your dashboard'))),
+   h('div',{class:'page-head'},h('h1',{},'Control center'),h('a',{class:'btn btn-primary btn-sm',href:BASE+'admin/growth/'},'Growth & market density'),h('p',{class:'muted'},'Signed in as ',user.email||'',' · ',h('a',{href:BASE+'app/'},'Your dashboard'))),
    h('section',{class:'panel '+(on?'':'panel-bad')},h('h2',{},'Global execution'),h('p',{},'Status: ',on?pill('Running','st-live'):pill('STOPPED','st-bad'),c.reason?' · '+c.reason:'',' · updated ',fmt(c.updated_at)),
     h('div',{class:'row'},reason,sw),h('div',{class:'form-status',role:'status','aria-live':'polite'})),
    h('section',{class:'panel'},h('h2',{},'Business model registry'),h('div',{class:'table-wrap'},h('table',{},h('thead',{},h('tr',{},h('th',{},'Service'),h('th',{},'Version'),h('th',{},'Availability'))),

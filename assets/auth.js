@@ -5,6 +5,9 @@
  const say=(kind,msg)=>{status.className='form-status '+kind;status.textContent=msg};
  const base=location.pathname.replace(/(login|signup)\/?$/,'');
  const next=()=>{const q=new URLSearchParams(location.search);const keep=new URLSearchParams();for(const k of ['type','apply'])if(q.get(k))keep.set(k,q.get(k));
+  if(q.get('commercial')==='1'){location.href=base+'client/commercial/';return}
+  if(q.get('demand')==='1'){location.href=base+'client/demand/';return}
+  if(q.get('portfolio')==='1'){location.href=base+'enterprise/portfolio/';return}
   location.href=base+'app/'+(keep.toString()?'?'+keep:'')+(q.get('apply')==='partner'?'#network':'')};
  (async()=>{
   try{const t=NRS.auth.consumeUrlSession();if(t){say('success','Email confirmed. Opening your workspace…');return next()}}catch(e){say('error',e.message)}
@@ -19,7 +22,7 @@
   say('pending',mode==='signup'?'Creating your account…':'Logging in…');
   try{
    if(mode==='signup'){
-    const r=await NRS.auth.signUp(email,password,location.origin+base+'login/');
+    const r=await NRS.auth.signUp(email,password,location.origin+base+'login/'+(new URLSearchParams(location.search).get('commercial')==='1'?'?commercial=1':new URLSearchParams(location.search).get('demand')==='1'?'?demand=1':new URLSearchParams(location.search).get('portfolio')==='1'?'?portfolio=1':''));
     if(r.confirmed){say('success','Account created. Opening your workspace…');next()}
     else say('success','Check your inbox for a confirmation link from NiteRun Services (sent via Supabase), then log in here.');
    }else{await NRS.auth.signIn(email,password);say('success','Logged in. Opening your workspace…');next()}
